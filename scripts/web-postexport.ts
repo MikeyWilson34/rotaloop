@@ -7,11 +7,13 @@
 //   load" screen (src/lib/chunkRecovery.ts),
 // - checks the Web Push service worker (public/sw.js) landed at dist/sw.js: served from the
 //   site root, its scope is the whole app (ticket 11).
+// - copies the design prototypes (design/prototype/*.html, self-contained) to dist/prototype/, so
+//   they can be reviewed on a phone at https://rotaloop.expo.app/prototype/<name>.html.
 // Name and colours come from APP_NAME and the theme tokens, so they have one source. The icons
 // are made from assets/images/icon.png and live in public/icons (the export copies them).
 //
 // Run by `npm run web:export` (and so by deploy:web and deploy:web:preview).
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 import { APP_NAME } from '../src/config/app';
@@ -82,3 +84,12 @@ if (html.includes('rel="manifest"')) {
 }
 if (!existsSync(join(dist, 'sw.js'))) throw new Error('dist/sw.js not found: public/sw.js should be copied by the export.');
 console.log('Wrote dist/manifest.json and the web app tags in dist/index.html; dist/sw.js is in place');
+
+// Design prototypes: served as plain files next to the app (EAS Hosting serves a real file before
+// falling back to index.html).
+const protoSrc = join(process.cwd(), 'design', 'prototype');
+const protoOut = join(dist, 'prototype');
+const prototypes = readdirSync(protoSrc).filter((f) => f.endsWith('.html'));
+mkdirSync(protoOut, { recursive: true });
+for (const f of prototypes) copyFileSync(join(protoSrc, f), join(protoOut, f));
+console.log(`Copied ${prototypes.length} prototypes to dist/prototype/: ${prototypes.join(', ')}`);
