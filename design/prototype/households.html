@@ -1039,6 +1039,7 @@ function membersList(g){
     return `<button class="li tap" data-act="person" data-g="${g.id}" data-p="${r}">${avatar(r)}<div class="grow"><div class="t ellip">${esc(pname(r))}${r===me?'<span class="muted" style="font-weight:400"> (you)</span>':''}</div></div>${sb?'<span class="pill neutral">Stand-in</span>':''}<span class="chev">${ic('chevR',18)}</span></button>`;
   }).join('') +
   (rows.length > 6 && !allM ? `<button class="li add" data-act="all-members" data-g="${g.id}">Show all ${g.members.length}</button>` : '') +
+  (g.members.length > 1 && g.members.some(p => !hhOf(g, p)) ? `<button class="li add" data-act="hh-new" data-g="${g.id}">${ic('home')}Add a household</button>` : '') +
   `</div><button class="std-link" data-act="add-standin" data-g="${g.id}">Not on the app? <b>Add a stand-in</b></button>`;
 }
 
@@ -1266,12 +1267,13 @@ const SHEETS = {
   hhpick(s){
     const g = G(s.g), h = s.h ? hhById(g, s.h) : null;
     const opts = h ? g.members.filter(p => !hhOf(g, p)) : bringUnits(g).filter(u => u !== s.p);
-    const result = hhResult(g, s);
-    const lead = h ? `Who else is in ${esc(hhName(h))}?` : `Who does ${esc(first(s.p))} share turns with? Pick one or more.`;
+    const result = hhResult(g, s), fresh = !h && !s.p;
+    const lead = h ? `Who else is in ${esc(hhName(h))}?` : fresh ? 'Who lives together? Pick two or more.' : `Who does ${esc(first(s.p))} share turns with? Pick one or more.`;
+    const ok = fresh ? result.length >= 2 && s.sel.some(u => !isHH(g, u)) : s.sel.length > 0;
     const rows = opts.map(u => `<button class="opt" data-act="hh-toggle" data-u="${u}" aria-pressed="${s.sel.includes(u)}"><span class="box">${s.sel.includes(u) ? ic('check',14,3) : ''}</span>${uAvatar(g, u, 'sm')}<span class="grow">${esc(uName(g, u))}${mine(g, u) && !isHH(g, u) ? ' (you)' : ''}</span></button>`).join('') || `<p class="muted">Everyone is already in a household.</p>`;
-    return sheetShell(h ? 'Add to household' : 'Same household as…', `<p class="muted" style="margin:0 0 16px">${lead}</p>${rows}
-      ${s.sel.length ? `<div class="note" style="margin-top:16px">${ic('home')}<div><b>${esc(hhName({members:result, name: h ? h.name : ''}))}</b> will share one turn.</div></div>` : ''}`,
-      `<button class="btn main lg block" data-act="hh-save" ${s.sel.length ? '' : 'disabled'}>Save</button>`);
+    return sheetShell(h ? 'Add to household' : fresh ? 'Add a household' : 'Same household as…', `<p class="muted" style="margin:0 0 16px">${lead}</p>${rows}
+      ${ok ? `<div class="note" style="margin-top:16px">${ic('home')}<div><b>${esc(hhName({members:result, name: h ? h.name : ''}))}</b> will share one turn.</div></div>` : ''}`,
+      `<button class="btn main lg block" data-act="hh-save" ${ok ? '' : 'disabled'}>Save</button>`);
   },
   hh(s){
     const g = G(s.g), h = hhById(g, s.h); if (!h) return sheetShell('Gone', '');
@@ -1370,7 +1372,7 @@ function toast(msg, ms=2600){ const t = $('toast');
 /* ---------- Households: actions ---------- */
 // who would be in the household after this pick (in the group's join order)
 function hhResult(g, s){
-  const set = new Set(s.h ? hhById(g, s.h).members : [s.p]);
+  const set = new Set(s.h ? hhById(g, s.h).members : s.p ? [s.p] : []);
   s.sel.forEach(u => uMembers(g, u).forEach(p => set.add(p)));
   return g.members.filter(p => set.has(p));
 }
@@ -1529,6 +1531,7 @@ const ACT = {
   /* members & households */
   person(el){ pushSheet({kind:'person', g:el.dataset.g, p:el.dataset.p}); },
   'hh-open'(el){ pushSheet({kind:'hh', g:el.dataset.g, h:el.dataset.h}); },
+  'hh-new'(el){ pushSheet({kind:'hhpick', g:el.dataset.g, p:null, h:null, sel:[]}); },
   'hh-same'(el){ pushSheet({kind:'hhpick', g:el.dataset.g, p:el.dataset.p, h:null, sel:[]}); },
   'hh-add'(){ const s = topSheet(); pushSheet({kind:'hhpick', g:s.g, p:null, h:s.h, sel:[]}); },
   'hh-toggle'(el){
