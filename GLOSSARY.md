@@ -48,6 +48,10 @@ _Avoid_: Potluck, sign-up, task list
 Whoever has the Turn of a date of a Job with a Bring list: the Household when the Job's Turns go to each household, else the person. Home says "You're hosting" only for these Jobs.
 _Avoid_: Owner, organizer
 
+**Bring list reminder**:
+Each person's own timing (Me, shown only when one of their Groups has a Bring list): 2 weeks, 1 week (the default), 3 days or 1 day before, at their reminder time. When they are hosting and the list is empty, they get "You're hosting Family dinner next Sunday. Hand out the bring list.", and Home's Needs you shows **"Hand out the bring list"** until the list has an item. One follow-up 3 days before while it is still empty (for timings over 3 days). New hosts after a Cover or Swap who are already inside their timing hear straight away: "You're now hosting …".
+_Avoid_: Deadline, due date
+
 **Item**:
 One line on a Bring list ("Salad"), given to a Household, to a person on their own, or to **Anyone** (open). Its text is shown as typed. "I'll bring it" takes an open item for your Household (the first tap wins); "Can't bring it" makes it Anyone again. "Start from last time" copies the Job's last list onto an empty date, all to Anyone. Home shows "Bring: Salad, Rolls" for yours and "Still needed: Ice" for open ones in the next 7 days.
 _Avoid_: Task, assignment, chore, dish
@@ -108,7 +112,7 @@ Handing a Stand-in's future Turns, Covers, Swaps and Dates off to the real Membe
 The Household's first active Member in the Group's order. In a Job whose Turns go to each household, the Household's place, Turns, Covers and Swaps are stored under the lead and shared by everyone in it (`turnHolder`, `sharers`; ADR 0010). The app always shows the Household's name.
 
 **Bring item** (Item), **bring item log** (no UI word):
-`public.bring_items` rows keyed to an Event and Responsibility (one date of one Job), with `to_household_id` / `to_member_id` (both null: Anyone). The log (`public.bring_item_log`: given, claimed, givenBack, taken) is what notifications read (ADR 0011).
+`public.bring_items` rows keyed to an Event and Responsibility (one date of one Job), with `to_household_id` / `to_member_id` (both null: Anyone). The log (`public.bring_item_log`: given, claimed, givenBack, taken) is what notifications and Activity's bring lines read (ADR 0011); the notify function sets `notified_at` once it has sent a row's pushes. `profiles.bring_reminder_days` is the Bring list reminder.
 
 **Guest Cover** (Outside cover), **Placeholder Member** (Stand-in), **Time Off** and **Skip Date** (Dates off: mine and the Group's).
 

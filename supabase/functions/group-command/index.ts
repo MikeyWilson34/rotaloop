@@ -11,8 +11,9 @@
 // to send the push notifications the command caused (ticket 11). `deleteGroup` (feedback-2
 // ticket 08) soft-deletes the Group and asks notify to tell everyone else.
 //
-// `bringList` (docs/adr/0011-bring-list.md) changes a date's Bring list. It sends no pushes yet:
-// what happened is in `public.bring_item_log` (and the reply's `bringLog`) for ticket 05.
+// `bringList` (docs/adr/0011-bring-list.md) changes a date's Bring list. What happened is in
+// `public.bring_item_log`; when the reply has `bringLog` entries, notify is asked to send their
+// pushes right away (family dinner ticket 05; notify's 15-minute job is the backstop).
 //
 // _shared/engine, _shared/db and _shared/schedule are generated copies of src/:
 // run `npm run functions:sync` (functions:deploy does it for you).
@@ -52,6 +53,11 @@ function notifyInBackground(response: GroupCommandResponse, action: unknown): vo
   // A deleted Group: "Sam deleted Sunday Team" to everyone else (feedback-2 ticket 08).
   if (action === 'deleteGroup') {
     postToNotify({ action: 'groupDeleted', groupId: response.groupId });
+    return;
+  }
+  // Bring list changes: their pushes come from public.bring_item_log (family dinner ticket 05).
+  if (action === 'bringList') {
+    if (response.bringLog?.length) postToNotify({ action: 'bringList', groupId: response.groupId });
     return;
   }
   if (response.history.length === 0) return;

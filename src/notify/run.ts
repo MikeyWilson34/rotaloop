@@ -9,6 +9,7 @@ import { rowsFromState, stateFromRows, type GroupRows } from '../db/groupRows';
 import type { GroupStore } from '../db/handleGroupCommand';
 import { applyCommand } from '../engine';
 import type { GroupState, HistoryEntry, Instant } from '../engine/types';
+import { bringPromptsAfterCommand, hasBringStore, notifyBringLog, scheduledBringPrompts, type BringStore } from './bringRun';
 import { expoMessage, isDeviceGone, type ExpoMessage, type ExpoReceipt, type ExpoTicket } from './expo';
 import {
   composeMessages,
@@ -75,6 +76,8 @@ export interface NotifyDeps {
   senders: Senders;
   /** Attempts for the confirmation-request write on a version conflict. Default 4. */
   maxAttempts?: number;
+  /** Bring lists (family dinner ticket 05): item pushes and host prompts. Without it, none. */
+  bring?: BringStore;
 }
 
 export interface DeliveryReport {
@@ -218,13 +221,15 @@ export async function notifyAfterCommand(deps: NotifyDeps, input: AfterCommandIn
   if (!loaded) return deliver(deps, [], input.now);
   const state = stateFromRows(loaded.rows);
   const profiles = await profileMap(deps.store, [state]);
+  const group = { id: input.groupId, name: groupName(loaded.rows), state };
   const items = planCommandNotifications({
-    group: { id: input.groupId, name: groupName(loaded.rows), state },
+    group,
     history: input.history,
     stateVersion: input.stateVersion,
     profiles,
     now: input.now,
   });
+  items.push(...(await bringPrompts(() => (hasBringStore(deps) ? bringPromptsAfterCommand(deps, group, input.history, profiles, input.now) : []))));
   return deliver(deps, items, input.now);
 }
 
@@ -249,6 +254,8 @@ export interface ScheduledReport extends DeliveryReport {
   /** Assignments asked to confirm (now Pending). */
   confirmationsRequested: number;
   receipts: { checked: number; removed: number };
+  /** Bring list item pushes sent by the backstop sweep. */
+  bringLog: number;
 }
 
 /**
@@ -281,15 +288,25 @@ export async function runScheduled(deps: NotifyDeps, now: Instant): Promise<Sche
     }
   }
   items.push(...planScheduledNotifications({ groups, profiles, now }));
+  items.push(...(await bringPrompts(() => (hasBringStore(deps) ? scheduledBringPrompts(deps, groups, profiles, now) : []))));
 
   const report = await deliver(deps, items, now);
+  // Bring list item changes nobody was told about yet (group-command asks right away; this is the backstop).
+  let bringLog = 0;
+  if (hasBringStore(deps)) {
+    try {
+      bringLog = (await notifyBringLog(deps, { now })).claimed;
+    } catch (error) {
+      console.error('Bring list notifications failed', error);
+    }
+  }
   let receipts = { checked: 0, removed: 0 };
   try {
     receipts = await checkExpoReceipts(deps, now);
   } catch (error) {
     console.error('Expo receipts failed', error);
   }
-  return { ...report, groups: groups.length, confirmationsRequested, receipts };
+  return { ...report, groups: groups.length, confirmationsRequested, receipts, bringLog };
 }
 
 /** requestConfirmation for the Group's Assignments entering the window, with conflict retries. */
@@ -323,4 +340,14 @@ async function requestConfirmations(
   }
   const state = stateFromRows(current.rows);
   return { state, rows: current.rows, version: current.version, history: [], count: 0 };
+}
+
+/** Bring list prompts never hold up the other notifications: a failure is logged and skipped. */
+async function bringPrompts(plan: () => Promise<NotificationItem[]> | NotificationItem[]): Promise<NotificationItem[]> {
+  try {
+    return await plan();
+  } catch (error) {
+    console.error('Bring list prompts failed', error);
+    return [];
+  }
 }

@@ -64,6 +64,8 @@ export type HomeGroup = ScheduleGroup & {
 export type HomeContext = {
   now: Instant;
   viewerTimeZone: string;
+  /** The viewer's Bring list reminder in days (Me; default 7): when "Hand out the bring list" starts. */
+  bringReminderDays?: number;
 };
 
 function me(group: ScheduleGroup) {
@@ -414,9 +416,20 @@ export type AttentionKind =
   /** My turn moved and needs confirming again. */
   | 'moved'
   /** Any other turn waiting for my confirmation. */
-  | 'confirm';
+  | 'confirm'
+  /** I'm hosting a date whose Bring list is still empty (family dinner ticket 05). */
+  | 'bringList';
 
-export type AttentionActionKind = 'cover' | 'markCovered' | 'confirm' | 'decline' | 'details' | 'viewRequest' | 'withdraw';
+export type AttentionActionKind =
+  | 'cover'
+  | 'markCovered'
+  | 'confirm'
+  | 'decline'
+  | 'details'
+  | 'viewRequest'
+  | 'withdraw'
+  /** Opens the date with the Bring list's item field focused. */
+  | 'handOut';
 
 export type AttentionAction = {
   kind: AttentionActionKind;
@@ -425,7 +438,7 @@ export type AttentionAction = {
 };
 
 export type AttentionTone = 'bad' | 'warn' | 'info';
-export type AttentionIcon = 'alert' | 'repeat' | 'send' | 'clock' | 'calendar' | 'handshake';
+export type AttentionIcon = 'alert' | 'repeat' | 'send' | 'clock' | 'calendar' | 'handshake' | 'list';
 
 export type AttentionItem = {
   key: string;
@@ -451,6 +464,7 @@ const KIND_RANK: Record<AttentionKind, number> = {
   makeUp: 3,
   moved: 4,
   confirm: 5,
+  bringList: 6,
 };
 
 const A = {
@@ -461,6 +475,7 @@ const A = {
   decline: { kind: 'decline', label: "Can't make it", variant: 'secondary' },
   viewRequest: { kind: 'viewRequest', label: 'View request', variant: 'secondary' },
   withdraw: { kind: 'withdraw', label: 'I can make it after all', variant: 'quiet' },
+  handOut: { kind: 'handOut', label: 'Hand out', variant: 'secondary' },
 } as const satisfies Record<string, AttentionAction>;
 
 export type AttentionOptions = {
@@ -592,6 +607,50 @@ export function attentionItems(groups: HomeGroup[], ctx: HomeContext, options: A
     .map(({ order: _order, ...item }) => item);
 }
 
+/**
+ * "Hand out the bring list" (family dinner ticket 05): for each date the viewer hosts whose Bring
+ * list is still empty, from their own Bring list reminder on (default a week before) until the
+ * list has an item. Hosts are everyone sharing the date's turn (the whole household).
+ */
+export function bringAttentionItems(groups: HomeGroup[], ctx: HomeContext): AttentionItem[] {
+  const today = todayOf(ctx);
+  const lead = ctx.bringReminderDays ?? 7;
+  const out: AttentionItem[] = [];
+  for (const group of groups) {
+    const bring = group.bring;
+    if (!bring || bring.bringListJobIds.length === 0 || !me(group)) continue;
+    const units = bringUnits(group.state, bring);
+    for (const e of group.state.events) {
+      if (e.skipDate || started(e.startsAt, ctx.now)) continue;
+      const date = dateIn(e.startsAt, ctx.viewerTimeZone);
+      const days = daysBetween(today, date);
+      if (days < 0 || days > lead) continue;
+      for (const job of group.state.responsibilities) {
+        if (job.removedAt !== null || !hasBringList(bring, job.id)) continue;
+        const seat = group.state.assignments.find((a) => a.eventId === e.id && a.responsibilityId === job.id);
+        if (!seat || itemsOf(bring.items, e.id, job.id).length > 0) continue;
+        if (!isHost(hostUnits(group.state, units, e.id, job.id), group.myMemberId)) continue;
+        out.push({
+          key: `${group.id}/bring:${e.id}:${job.id}`,
+          kind: 'bringList',
+          tone: 'warn',
+          icon: 'list',
+          title: 'Hand out the bring list',
+          sub: `You're hosting ${job.name} · ${formatDayShort(date)}`,
+          groupId: group.id,
+          groupName: group.name,
+          assignmentId: seat.id,
+          responsibilityName: job.name,
+          startsAt: e.startsAt,
+          date,
+          actions: [A.handOut],
+        });
+      }
+    }
+  }
+  return out;
+}
+
 // ---------------------------------------------------------------------------
 // The week
 
@@ -637,6 +696,9 @@ export function homeWeek(groups: HomeGroup[], ctx: HomeContext, options: HomeWee
     // My own open requests show as "Needs cover" on the card or in "This week" instead.
     (item) => item.kind !== 'myRequest' && item.key !== hero?.key && inHomeWindow(item.date, today),
   );
+  // "Hand out the bring list" follows the viewer's own Bring list reminder, not the 7 days.
+  needsYou.push(...bringAttentionItems(groups, ctx));
+  needsYou.sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt) || KIND_RANK[a.kind] - KIND_RANK[b.kind]);
   const listed = new Set(needsYou.map((i) => i.key));
   const thisWeek = week
     .filter((e) => e !== first && !(e.turn && listed.has(e.turn.slot.key)))

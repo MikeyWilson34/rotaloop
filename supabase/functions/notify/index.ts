@@ -5,9 +5,12 @@
 //   (in the background) after each successful command, with the command's history entries.
 // - { "action": "groupDeleted", groupId }: group-command calls this after someone deletes a
 //   Group (feedback-2 ticket 08): "Sam deleted Sunday Team" to everyone else who was in it.
+// - { "action": "bringList", groupId }: group-command calls this after a Bring list command (family
+//   dinner ticket 05): pushes for the Group's unsent public.bring_item_log rows, then marks them.
 // - { "action": "scheduled" }: the 15-minute pg_cron job (migration 20261121000000): asks to
 //   confirm Assignments entering the confirmation window, then reminders, the Coverage
-//   Request follow-up, Replacement Duty and Admin alerts; then Expo receipts.
+//   Request follow-up, Replacement Duty and Admin alerts, the Bring list host prompts, any
+//   Bring list changes not yet sent (a backstop); then Expo receipts.
 //
 // What is sent is decided by the pure planner (src/notify/plan.ts); this file only loads
 // data, calls src/notify/run.ts and delivers: Expo push for the app, Web Push (VAPID, with
@@ -19,9 +22,12 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import * as webpush from 'jsr:@negrel/webpush@0.5.0';
 
+import { bringDataByGroup, type BringListRows } from '../_shared/db/bringList.ts';
 import type { GroupRows } from '../_shared/db/groupRows.ts';
 import { persistPayload } from '../_shared/db/handleGroupCommand.ts';
 import type { HistoryEntry } from '../_shared/engine/types.ts';
+import { bringLogFromRow, type BringLogRow } from '../_shared/schedule/history.ts';
+import { notifyBringLog, type BringStore } from '../_shared/notify/bringRun.ts';
 import { fetchExpoReceipts, sendExpoMessages } from '../_shared/notify/expo.ts';
 import type { NotifyProfile } from '../_shared/notify/plan.ts';
 import {
@@ -108,7 +114,9 @@ const store: NotifyStore = {
       const data = check(
         await admin
           .from('profiles')
-          .select('id, push_enabled, notify_coverage_requests, notify_changes, reminder_days_before, reminder_time, time_zone, admin_alert_lead_time_ms')
+          .select(
+            'id, push_enabled, notify_coverage_requests, notify_changes, reminder_days_before, reminder_time, time_zone, admin_alert_lead_time_ms, bring_reminder_days',
+          )
           .in('id', part),
       );
       for (const r of data ?? []) {
@@ -121,6 +129,7 @@ const store: NotifyStore = {
           reminderTime: r.reminder_time,
           timeZone: r.time_zone,
           adminAlertLeadTimeMs: Number(r.admin_alert_lead_time_ms),
+          bringReminderDays: r.bring_reminder_days,
         });
       }
     }
@@ -175,6 +184,28 @@ const store: NotifyStore = {
       deletedBy: group.deleted_by,
       members: (members ?? []).map((m) => ({ name: m.display_name, accountId: m.account_id, leftAt: m.left_at })),
     };
+  },
+};
+
+// Bring lists (family dinner ticket 05)
+const bringStore: BringStore = {
+  async loadBring(groupIds) {
+    const data = check(await admin.rpc('bring_list_rows', { p_group_ids: groupIds }));
+    return bringDataByGroup(data as BringListRows);
+  },
+  async unsentBringLog(groupId) {
+    let query = admin
+      .from('bring_item_log')
+      .select('id, group_id, item_id, event_id, responsibility_id, kind, item_text, to_household_id, to_member_id, from_household_id, from_member_id, actor_id, at')
+      .is('notified_at', null);
+    if (groupId) query = query.eq('group_id', groupId);
+    const data = check(await query.order('id').limit(500)) as BringLogRow[] | null;
+    return (data ?? []).map(bringLogFromRow);
+  },
+  async markBringLogNotified(ids, at) {
+    for (const part of chunks(ids)) {
+      check(await admin.from('bring_item_log').update({ notified_at: at }).in('id', part.map(Number)));
+    }
   },
 };
 
@@ -237,7 +268,7 @@ Deno.serve(async (req) => {
   } catch {
     return json({ ok: false, message: 'Body must be JSON' }, 400);
   }
-  const deps = { store, senders };
+  const deps = { store, senders, bring: bringStore };
   const now = new Date().toISOString();
   try {
     if (body.action === 'scheduled') {
@@ -256,6 +287,12 @@ Deno.serve(async (req) => {
         now,
       });
       console.log('afterCommand', report);
+      return json({ ok: true, ...report });
+    }
+    if (body.action === 'bringList') {
+      if (typeof body.groupId !== 'string') return json({ ok: false, message: 'groupId is required' }, 400);
+      const report = await notifyBringLog(deps, { groupId: body.groupId, now });
+      console.log('bringList', report);
       return json({ ok: true, ...report });
     }
     if (body.action === 'groupDeleted') {

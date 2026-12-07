@@ -633,6 +633,7 @@ export type Database = {
           push_enabled: boolean
           reminder_days_before: number[]
           reminder_time: string
+          bring_reminder_days: number
           sms_enabled: boolean
           time_zone: string
           updated_at: string
@@ -650,6 +651,7 @@ export type Database = {
           push_enabled?: boolean
           reminder_days_before?: number[]
           reminder_time?: string
+          bring_reminder_days?: number
           sms_enabled?: boolean
           time_zone?: string
           updated_at?: string
@@ -667,6 +669,7 @@ export type Database = {
           push_enabled?: boolean
           reminder_days_before?: number[]
           reminder_time?: string
+          bring_reminder_days?: number
           sms_enabled?: boolean
           time_zone?: string
           updated_at?: string

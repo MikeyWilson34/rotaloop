@@ -2,6 +2,7 @@
  * Profile notification preferences: the options the prototype's Profile offers and how they
  * map to the `profiles` columns. Pure: unit-tested under Node.
  */
+import { DEFAULT_BRING_REMINDER_DAYS } from '../notify/bring';
 import { MORNING_OF_TIME } from '../notify/plan';
 
 /** "Remind me before an Assignment" chips → `reminder_days_before` values (schema allows 0, 1, 2, 7). */
@@ -14,6 +15,25 @@ export const REMINDER_DAY_OPTIONS = [
 
 /** "Reminder time" chips → `reminder_time` (a Postgres `time`, local to the profile's time zone). */
 export const REMINDER_TIME_OPTIONS = ['08:00', '12:00', '18:00', '20:00'] as const;
+
+/**
+ * Me → "Bring list reminder" chips → `bring_reminder_days` (family dinner ticket 05): when the hosts of
+ * a date with a Bring list are prompted to hand it out, at their reminder time. Default 1 week.
+ */
+export const BRING_REMINDER_OPTIONS = [
+  { days: 14, label: '2 weeks before' },
+  { days: 7, label: '1 week before' },
+  { days: 3, label: '3 days before' },
+  { days: 1, label: '1 day before' },
+] as const;
+
+export { DEFAULT_BRING_REMINDER_DAYS };
+
+/** The profile's Bring list reminder, or the default (also before the server has the column). */
+export function bringReminderDays(profile: { bring_reminder_days?: number | null } | null | undefined): number {
+  const days = profile?.bring_reminder_days;
+  return BRING_REMINDER_OPTIONS.some((o) => o.days === days) ? (days as number) : DEFAULT_BRING_REMINDER_DAYS;
+}
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 

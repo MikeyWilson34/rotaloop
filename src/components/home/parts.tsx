@@ -8,6 +8,7 @@ import {
   CircleCheck,
   Clock,
   Handshake,
+  ListTodo,
   Repeat,
   Send,
   Settings,
@@ -45,6 +46,7 @@ export const ICONS: Record<ActivityIcon | AttentionIcon, LucideIcon> = {
   shield: Shield,
   undo: Undo2,
   activity: Activity,
+  list: ListTodo,
 };
 // The schedule-change icon in the feed is a plain calendar.
 export const FEED_ICONS: Record<ActivityIcon, LucideIcon> = { ...ICONS, calendar: Calendar };

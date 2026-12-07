@@ -1,6 +1,9 @@
 /** A NotifyStore over the PGlite test database, as the `notify` Edge Function's (service role). */
 import type { TestDb } from '../../db/tests/pglite';
 import type { NotificationItem, NotifyProfile } from '../plan';
+import { bringDataByGroup, type BringListRows } from '../../db/bringList';
+import { bringLogFromRow, type BringLogRow } from '../../schedule/history';
+import type { BringStore } from '../bringRun';
 import type { Device, NotifyStore, WebSubscription } from '../run';
 
 export function pgliteNotifyStore(t: TestDb): NotifyStore {
@@ -28,6 +31,7 @@ export function pgliteNotifyStore(t: TestDb): NotifyStore {
           reminder_time: string;
           time_zone: string;
           admin_alert_lead_time_ms: string | number;
+          bring_reminder_days?: number;
         }>('select * from public.profiles where id = any($1::uuid[])', [ids]);
         return rows.map(
           (r): NotifyProfile => ({
@@ -39,6 +43,7 @@ export function pgliteNotifyStore(t: TestDb): NotifyStore {
             reminderTime: r.reminder_time,
             timeZone: r.time_zone,
             adminAlertLeadTimeMs: Number(r.admin_alert_lead_time_ms),
+            bringReminderDays: r.bring_reminder_days,
           }),
         );
       }),
@@ -105,6 +110,30 @@ export function pgliteNotifyStore(t: TestDb): NotifyStore {
             leftAt: m.left_at ? new Date(m.left_at).toISOString() : null,
           })),
         };
+      }),
+  };
+}
+
+/** The notify function's Bring list store over the PGlite test database (service role). */
+export function pgliteBringStore(t: TestDb): BringStore {
+  const svc = <T>(fn: () => Promise<T>) => t.as('service_role', null, fn);
+  return {
+    loadBring: (groupIds) =>
+      svc(async () => {
+        const { rows } = await t.db.query<{ rows: BringListRows }>('select public.bring_list_rows($1::uuid[]) as rows', [groupIds]);
+        return bringDataByGroup(rows[0].rows);
+      }),
+    unsentBringLog: (groupId) =>
+      svc(async () => {
+        const { rows } = await t.db.query<BringLogRow>(
+          'select * from public.bring_item_log where notified_at is null and ($1::uuid is null or group_id = $1::uuid) order by id limit 500',
+          [groupId],
+        );
+        return rows.map(bringLogFromRow);
+      }),
+    markBringLogNotified: (ids, at) =>
+      svc(async () => {
+        await t.db.query('update public.bring_item_log set notified_at = $2 where id = any($1::bigint[])', [ids, at]);
       }),
   };
 }

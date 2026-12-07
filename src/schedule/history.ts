@@ -18,6 +18,7 @@ import type {
   MakeUpTurnChange,
   MemberId,
 } from '../engine/types';
+import { bringUnits, hostLine, hostUnits, itemUnit, type BringData, type BringLogEntry } from '../db/bringList';
 import { dateIn, formatDayShort, formatMonthDay, formatTimeIn } from './format';
 
 /** A stored history entry (`schedule_history`), with its row id. */
@@ -560,4 +561,142 @@ export function historyLines(entries: HistoryRecord[], ctx: HistoryContext): (Hi
   return [...entries]
     .sort((a, b) => Date.parse(b.at) - Date.parse(a.at) || Number(b.id) - Number(a.id))
     .map((entry) => ({ key: entry.id, at: entry.at, ...describeHistoryEntry(entry, ctx) }));
+}
+
+// ---------------------------------------------------------------------------
+// Bring list lines (family dinner ticket 05)
+//
+// What happened to a Bring list item (`public.bring_item_log`, docs/adr/0011-bring-list.md), in
+// the same sentences for Activity and for push notifications (src/notify/bring.ts). Who sees a
+// line follows the prototype: an item given to you, and an item taken off you, are only for
+// your household; "I'll bring it" and "Can't bring it" are for the whole Group.
+
+/** One `bring_item_log` row, with its row id. */
+export type BringLogRecord = BringLogEntry & { id: string };
+
+/** The `bring_item_log` columns the app and the notify function read. */
+export type BringLogRow = {
+  id: number | string;
+  group_id: string;
+  item_id: string;
+  event_id: string;
+  responsibility_id: string;
+  kind: BringLogEntry['kind'];
+  item_text: string;
+  to_household_id: string | null;
+  to_member_id: string | null;
+  from_household_id: string | null;
+  from_member_id: string | null;
+  actor_id: string | null;
+  at: string;
+};
+
+const columnsOrNull = (householdId: string | null, memberId: string | null) =>
+  householdId || memberId ? { toHouseholdId: householdId, toMemberId: memberId } : null;
+
+export function bringLogFromRow(row: BringLogRow): BringLogRecord & { groupId: string } {
+  return {
+    id: String(row.id),
+    groupId: row.group_id,
+    kind: row.kind,
+    itemId: row.item_id,
+    eventId: row.event_id,
+    responsibilityId: row.responsibility_id,
+    text: row.item_text,
+    to: columnsOrNull(row.to_household_id, row.to_member_id),
+    from: columnsOrNull(row.from_household_id, row.from_member_id),
+    actorId: row.actor_id ?? '',
+    at: new Date(Date.parse(row.at)).toISOString(),
+  };
+}
+
+/** A Group's households, for the bring lines (the engine state has them when loaded whole). */
+export type BringLineContext = HistoryContext & { bring?: Pick<BringData, 'households' | 'memberHousehold'> };
+
+const NO_HOUSEHOLDS: Pick<BringData, 'households' | 'memberHousehold'> = { households: [], memberHousehold: {} };
+
+function bringContext(ctx: BringLineContext, entry: BringLogEntry) {
+  const { state } = ctx;
+  const units = bringUnits(state, ctx.bring ?? NO_HOUSEHOLDS);
+  const event = state.events.find((e) => e.id === entry.eventId);
+  const day = event ? formatDayShort(dateIn(event.startsAt, ctx.timeZone)) : null;
+  const job = state.responsibilities.find((r) => r.id === entry.responsibilityId)?.name ?? 'the dinner';
+  return {
+    units,
+    job,
+    /** "Family dinner, Sun, Dec 20" */
+    jobDay: day ? `${job}, ${day}` : job,
+    /** "Family dinner on Sun, Dec 20" */
+    jobOnDay: day ? `${job} on ${day}` : job,
+    to: entry.to ? itemUnit(entry.to, units) : null,
+    from: entry.from ? itemUnit(entry.from, units) : null,
+    hosts: hostUnits(state, units, entry.eventId, entry.responsibilityId),
+  };
+}
+
+const firstOf = (state: GroupState, id: MemberId | null | undefined) => {
+  const name = id ? state.members.find((m) => m.id === id)?.name.trim() : '';
+  return name ? name.split(/\s+/)[0] : 'Someone';
+};
+
+/** "Bring Rolls to Family dinner, Sun, Dec 20 (Mikey & Sarah are hosting)": an item was given to you. */
+export function bringGivenSentence(entry: BringLogEntry, ctx: BringLineContext): string {
+  const c = bringContext(ctx, entry);
+  const hosting = c.hosts.length ? hostLine(c.hosts) : 'no one hosting yet';
+  return `Bring ${entry.text} to ${c.jobDay} (${hosting})`;
+}
+
+/** "Carol can't bring Rolls to Family dinner on Sun, Dec 20. It's open for anyone now." */
+export function bringGivenBackSentence(entry: BringLogEntry, ctx: BringLineContext): string {
+  const c = bringContext(ctx, entry);
+  const who = c.from?.shortName ?? firstOf(ctx.state, entry.actorId);
+  return `${who} can't bring ${entry.text} to ${c.jobOnDay}. It's open for anyone now.`;
+}
+
+/** "Sarah said your household will bring Rolls to Family dinner, Sun, Dec 20." */
+export function bringClaimedForHouseholdSentence(entry: BringLogEntry, ctx: BringLineContext): string {
+  const c = bringContext(ctx, entry);
+  return `${firstOf(ctx.state, entry.actorId)} said your household will bring ${entry.text} to ${c.jobDay}.`;
+}
+
+/** The people an entry's item went to (`to`) or was taken from (`from`), as active Member ids. */
+export function bringLogPeople(entry: BringLogEntry, ctx: BringLineContext, side: 'to' | 'from'): MemberId[] {
+  const c = bringContext(ctx, entry);
+  return (side === 'to' ? c.to : c.from)?.memberIds ?? [];
+}
+
+/** The date's hosts (everyone sharing its turn), as Member ids. */
+export function bringLogHosts(entry: BringLogEntry, ctx: BringLineContext): MemberId[] {
+  return bringContext(ctx, entry).hosts.flatMap((h) => h.memberIds);
+}
+
+/**
+ * The Activity line for a Bring list change, for the viewer, or null when it isn't theirs to
+ * see: a given item is only for the household it went to, an item taken off someone only for
+ * them (a quiet line, never a push). Your own actions aren't repeated back to you, except
+ * "I'll bring it" and "Can't bring it", which the whole Group sees.
+ */
+export function describeBringLog(entry: BringLogEntry, ctx: BringLineContext): HistoryLine | null {
+  const me = ctx.myMemberId;
+  const c = bringContext(ctx, entry);
+  const mineTo = !!me && !!c.to?.memberIds.includes(me);
+  const mineFrom = !!me && !!c.from?.memberIds.includes(me);
+  const byMe = !!me && entry.actorId === me;
+  switch (entry.kind) {
+    case 'given':
+      if (!mineTo || byMe) return null;
+      return { text: `${bringGivenSentence(entry, ctx)}.`, detail: null, tone: 'info' };
+    case 'taken':
+      if (!mineFrom || byMe) return null;
+      return { text: `You don't need to bring ${entry.text} to ${c.jobOnDay} any more.`, detail: null, tone: 'neutral' };
+    case 'claimed': {
+      if (byMe) return { text: `You'll bring ${entry.text} to ${c.jobOnDay}.`, detail: null, tone: 'ok' };
+      if (mineTo) return { text: bringClaimedForHouseholdSentence(entry, ctx), detail: null, tone: 'ok' };
+      const who = c.to?.name ?? firstOf(ctx.state, entry.actorId);
+      return { text: `${who} will bring ${entry.text} to ${c.jobOnDay}.`, detail: null, tone: 'ok' };
+    }
+    case 'givenBack':
+      if (byMe) return { text: `You can't bring ${entry.text} to ${c.jobOnDay}. It's open for anyone now.`, detail: null, tone: 'warn' };
+      return { text: bringGivenBackSentence(entry, ctx), detail: null, tone: 'warn' };
+  }
 }
