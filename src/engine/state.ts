@@ -44,6 +44,7 @@ export function createGroupState(group: NewGroup): GroupState {
     settings: { ...DEFAULT_GROUP_SETTINGS, ...group.settings },
     primaryResponsibilityId: group.primaryResponsibilityId ?? null,
     members: group.members.map(toMember),
+    households: [],
     responsibilities: group.responsibilities.map(({ qualifiedMemberIds: _, ...r }) => toResponsibility(r)),
     rotations: group.responsibilities.map((r) => ({
       responsibilityId: r.id,
@@ -69,6 +70,7 @@ export function toMember(member: NewMember): Member {
     isAdmin: member.isAdmin ?? false,
     accountId: member.accountId ?? null,
     leftAt: null,
+    householdId: null,
   };
 }
 
@@ -77,6 +79,7 @@ export function toResponsibility(r: NewResponsibility): Responsibility {
     id: r.id,
     name: r.name,
     kind: r.kind ?? 'turns',
+    turnsGoTo: r.turnsGoTo ?? 'person',
     headcount: r.headcount,
     requiresConfirmation: r.requiresConfirmation,
     removedAt: null,

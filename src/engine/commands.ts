@@ -1,4 +1,5 @@
 import { diffAssignments, diffMakeUpTurns, reconcile } from './reconcile';
+import { householdMembers, householdOf, sharers, turnHolder, turnsByHousehold } from './households';
 import { appendToQueue, removeFromQueue, reorderQueue, withQueueOrder } from './rotation';
 import { advanceTo, onSameDay, planSchedule } from './schedule';
 import {
@@ -51,6 +52,8 @@ export const MAX_SKIP_REASON = 300;
 export const MAX_DECLINE_REASON = 300;
 /** The longest name of an outside cover (someone not in the Group) accepted. */
 export const MAX_GUEST_NAME = 80;
+/** The longest Household name accepted. */
+export const MAX_HOUSEHOLD_NAME = 80;
 
 type Outcome = { ok: true; state: GroupState } | { ok: false; reason: RejectionReason; message: string };
 
@@ -90,7 +93,7 @@ export function applyCommand(state: GroupState, command: Command, context: Comma
     // answer itself records who gave it and when).
     return { ok: true, state: outcome.state, changes: [], history };
   }
-  const after = schedule(outcome.state, before.events, now);
+  const after = schedule(settleHouseholds(outcome.state, now), before.events, now);
   if (command.type === 'withdrawDecline') {
     const lost = seatLost(before, after, command.assignmentId);
     if (lost) return lost;
@@ -226,6 +229,14 @@ function handle(state: GroupState, command: Command, ctx: Context): Outcome {
       return mergeStandIn(state, command.standInId, command.intoMemberId, ctx);
     case 'renameMember':
       return renameMember(state, command.memberId, command.name);
+    case 'makeHousehold':
+      return makeHousehold(state, command, ctx);
+    case 'addToHousehold':
+      return addToHousehold(state, command.householdId, command.memberIds, ctx);
+    case 'renameHousehold':
+      return renameHousehold(state, command.householdId, command.name);
+    case 'removeFromHousehold':
+      return removeFromHousehold(state, command.memberId, ctx);
     case 'setAdmin':
       return setAdmin(state, command.memberId, command.isAdmin);
     case 'addResponsibility':
@@ -433,12 +444,17 @@ function addTimeOff(state: GroupState, command: Extract<Command, { type: 'addTim
   if (!isActiveMember(state, timeOff.memberId)) return reject('notFound', 'No such Member');
   if (timeOff.timeZone !== null && !isKnownTimeZone(timeOff.timeZone)) return reject('invalid', 'Unknown time zone');
   let next: GroupState = { ...state, timeOff: [...state.timeOff, timeOff] };
-  // A Cover the Member gave for a date they are now away is withdrawn.
+  // A Cover the Member gave for a date they are now away is withdrawn. A Household's Cover
+  // only when every one of its Members is now away (ADR 0010).
   for (const a of next.assignments) {
     const event = findEvent(next, a.eventId);
     const cover = a.coverageRequest?.cover;
-    if (!event || isPast(event, ctx.now) || cover?.kind !== 'member' || cover.memberId !== timeOff.memberId) continue;
-    if (timeOffCovers(timeOff, event, a.responsibilityId)) next = withdrawCover(next, a.id, ctx.now);
+    if (!event || isPast(event, ctx.now) || cover?.kind !== 'member') continue;
+    const people = sharers(next, cover.memberId, a.responsibilityId);
+    if (!people.includes(timeOff.memberId) || !timeOffCovers(timeOff, event, a.responsibilityId)) continue;
+    const away = (person: MemberId) =>
+      next.timeOff.some((t) => t.memberId === person && timeOffCovers(t, event, a.responsibilityId));
+    if (people.every(away)) next = withdrawCover(next, a.id, ctx.now);
   }
   return done(next);
 }
@@ -522,7 +538,9 @@ function confirm(state: GroupState, assignmentId: string, ctx: Context): Outcome
   const found = futureAssignment(state, assignmentId, ctx);
   if (!found.ok) return found;
   const { assignment } = found;
-  if (!actsFor(state, ctx, assignment.memberId)) return reject('notPermitted', 'Only the assigned Member can confirm');
+  if (!actsForSeat(state, ctx, assignment.memberId, assignment.responsibilityId)) {
+    return reject('notPermitted', 'Only the assigned Member can confirm');
+  }
   if (assignment.coverageRequest && !assignment.coverageRequest.cover) {
     return reject('alreadyNeedsCoverage', 'The Assignment needs coverage');
   }
@@ -557,14 +575,16 @@ function decline(state: GroupState, command: Extract<Command, { type: 'decline' 
     // Declining a Cover withdraws it: the Coverage Request opens again, keeping the
     // original Decline's reason (the coverer's reason is only in the history cause).
     const arranger = request.cover.kind === 'guest' ? request.cover.arrangedBy : null;
-    if (!actsFor(state, ctx, assignment.memberId) && ctx.actorId !== arranger) {
+    if (!actsForSeat(state, ctx, assignment.memberId, assignment.responsibilityId) && ctx.actorId !== arranger) {
       return reject('notPermitted', 'Only the coverer can decline this Assignment');
     }
     return done(withdrawCover(state, assignmentId, ctx.now));
   }
   if (request) return reject('alreadyNeedsCoverage', 'The Assignment already needs coverage');
   if (assignment.memberId === null) return reject('invalid', 'No one holds this Assignment');
-  if (!actsFor(state, ctx, assignment.memberId)) return reject('notPermitted', 'Only the assigned Member can decline');
+  if (!actsForSeat(state, ctx, assignment.memberId, assignment.responsibilityId)) {
+    return reject('notPermitted', 'Only the assigned Member can decline');
+  }
   return done(openRequest(state, assignment, note, ctx));
 }
 
@@ -606,9 +626,11 @@ function withdrawDecline(state: GroupState, assignmentId: string, ctx: Context):
   }
   const memberId = request.requestedBy;
   const member = findMember(state, memberId);
-  const self = ctx.actorId === memberId;
+  const self = ctx.actorId !== null && sharers(state, memberId, assignment.responsibilityId).includes(ctx.actorId);
   if (!member || member.leftAt) return reject('notFound', 'No such Member');
-  if (!actsFor(state, ctx, memberId)) return reject('notPermitted', 'Only the Member who declined can take it back');
+  if (!actsForSeat(state, ctx, memberId, assignment.responsibilityId)) {
+    return reject('notPermitted', 'Only the Member who declined can take it back');
+  }
 
   const responsibility = findResponsibility(state, assignment.responsibilityId);
   const confirmation = !responsibility?.requiresConfirmation ? 'notRequired' : self ? 'confirmed' : 'requested';
@@ -650,8 +672,10 @@ function cover(state: GroupState, assignmentId: string, ctx: Context): Outcome {
   const request = assignment.coverageRequest;
   if (!request) return reject('noCoverageRequest', 'The Assignment is not a Coverage Request');
   if (request.cover) return reject('alreadyCovered', 'Someone already covered this Assignment');
-  const coverer = ctx.actorId;
-  if (coverer === null || !isActiveMember(state, coverer)) return reject('notPermitted', 'Only a Member can Cover');
+  const actor = ctx.actorId;
+  if (actor === null || !isActiveMember(state, actor)) return reject('notPermitted', 'Only a Member can Cover');
+  // A Household covers as a whole: the Cover is held under its lead (ADR 0010).
+  const coverer = turnHolder(state, actor, assignment.responsibilityId);
   if (!isQualified(state, coverer, assignment.responsibilityId)) {
     return reject('notQualified', 'Only Qualified Members can Cover');
   }
@@ -664,7 +688,7 @@ function cover(state: GroupState, assignmentId: string, ctx: Context): Outcome {
     memberId: coverer,
     // Volunteering is itself a confirmation.
     confirmation: responsibility?.requiresConfirmation ? 'confirmed' : 'notRequired',
-    coverageRequest: { ...request, cover: { kind: 'member', memberId: coverer, arrangedBy: coverer, coveredAt: ctx.now } },
+    coverageRequest: { ...request, cover: { kind: 'member', memberId: coverer, arrangedBy: actor, coveredAt: ctx.now } },
   }));
   return done(addMakeUpTurn(next, assignment, coverer, ctx.now));
 }
@@ -705,8 +729,8 @@ function coverWith(state: GroupState, assignmentId: string, by: CoverTarget, ctx
     );
   }
 
-  const memberId = by.memberId;
-  if (!isActiveMember(state, memberId)) return reject('notFound', 'No such Member');
+  if (!isActiveMember(state, by.memberId)) return reject('notFound', 'No such Member');
+  const memberId = turnHolder(state, by.memberId, assignment.responsibilityId);
   if (memberId === request.requestedBy) return reject('invalid', 'The Member who asked for coverage cannot cover it');
   const conflict = seatConflict(state, assignment, memberId);
   if (conflict) return conflict;
@@ -724,15 +748,20 @@ function seatConflict(state: GroupState, target: Assignment, memberId: MemberId)
   if (target.coverageRequest?.requestedBy === memberId) {
     return reject('invalid', 'The Member who asked for coverage cannot cover it');
   }
-  const clash = state.assignments.find(
-    (a) =>
-      a.id !== target.id &&
-      a.eventId === target.eventId &&
-      a.memberId === memberId &&
-      (a.coverageRequest === null || a.coverageRequest.cover !== null) &&
-      (a.responsibilityId === target.responsibilityId || !state.settings.allowDoubling),
-  );
-  return clash ? reject('alreadyAssignedAtEvent', 'The Member already holds a seat at this Event') : null;
+  // A seat held for a Household is a seat for each of its Members, and a Household is taken
+  // only when every one of its Members is (ADR 0010).
+  const holds = (person: MemberId) =>
+    state.assignments.some(
+      (a) =>
+        a.id !== target.id &&
+        a.eventId === target.eventId &&
+        a.memberId !== null &&
+        (a.coverageRequest === null || a.coverageRequest.cover !== null) &&
+        (a.responsibilityId === target.responsibilityId || !state.settings.allowDoubling) &&
+        sharers(state, a.memberId, a.responsibilityId).includes(person),
+    );
+  const taken = sharers(state, memberId, target.responsibilityId).every(holds);
+  return taken ? reject('alreadyAssignedAtEvent', 'The Member already holds a seat at this Event') : null;
 }
 
 /**
@@ -797,6 +826,15 @@ function actsFor(state: GroupState, ctx: Context, memberId: MemberId | null): bo
   if (ctx.actorId === null) return true;
   if (memberId === null) return false;
   return ctx.actorId === memberId || (isActiveMember(state, ctx.actorId) && isStandIn(state, memberId));
+}
+
+/**
+ * `actsFor` for a seat: anyone who shares it may act for it, so any Member of a Household may
+ * say "Can't make it" (or confirm, or take it back) for the Household's turn (ADR 0010).
+ */
+function actsForSeat(state: GroupState, ctx: Context, memberId: MemberId | null, responsibilityId: string): boolean {
+  if (memberId === null) return actsFor(state, ctx, null);
+  return sharers(state, memberId, responsibilityId).some((person) => actsFor(state, ctx, person));
 }
 
 /** A Placeholder Member still in the Group: in the Rotations like anyone, but not on the app. */
@@ -884,10 +922,12 @@ function removeMember(state: GroupState, memberId: string, ctx: Context): Outcom
   const member = findMember(state, memberId);
   if (!member || member.leftAt) return reject('notFound', 'No such Member');
 
+  // Their Household keeps its place, turns and swaps with whoever is left (ADR 0010).
+  const start = leaveHousehold(state, memberId, ctx.now);
   let next: GroupState = {
-    ...state,
-    members: state.members.map((m) => (m.id === memberId ? { ...m, leftAt: ctx.now } : m)),
-    rotations: state.rotations.map((r) => removeFromQueue(r, memberId)),
+    ...start,
+    members: start.members.map((m) => (m.id === memberId ? { ...m, leftAt: ctx.now } : m)),
+    rotations: start.rotations.map((r) => removeFromQueue(r, memberId)),
   };
   next = closeMakeUpTurns(
     next,
@@ -946,6 +986,7 @@ function mergeStandIn(state: GroupState, standInId: MemberId, intoId: MemberId, 
   const into = findMember(state, intoId);
   if (!into || into.leftAt !== null) return reject('notFound', 'No such Member');
   if (into.accountId === null) return reject('invalid', 'Pick someone who is on the app');
+  state = mergeHouseholds(state, standInId, intoId, ctx.now);
   const swap = (id: MemberId | null) => (id === standInId ? intoId : id);
   const future = (a: Assignment) => {
     const event = findEvent(state, a.eventId);
@@ -1087,6 +1128,9 @@ function responsibilityChangesError(changes: ResponsibilityChanges): Outcome | n
   if (changes.headcount !== undefined && (!Number.isInteger(changes.headcount) || changes.headcount < 1)) {
     return reject('invalid', 'Headcount must be a whole number of at least 1');
   }
+  if (changes.turnsGoTo !== undefined && changes.turnsGoTo !== 'person' && changes.turnsGoTo !== 'household') {
+    return reject('invalid', 'Turns go to each person or each Household');
+  }
   return null;
 }
 
@@ -1098,7 +1142,15 @@ function addResponsibility(state: GroupState, command: Extract<Command, { type: 
   let next: GroupState = withRotation(
     {
       ...state,
-      responsibilities: [...state.responsibilities, toResponsibility({ ...responsibility, name: responsibility.name.trim() })],
+      responsibilities: [
+        ...state.responsibilities,
+        toResponsibility({
+          ...responsibility,
+          name: responsibility.name.trim(),
+          // Once the Group has Households, new Jobs take turns by Household (ADR 0010).
+          turnsGoTo: responsibility.turnsGoTo ?? (state.households.length > 0 ? 'household' : 'person'),
+        }),
+      ],
     },
     { responsibilityId: responsibility.id, queue: [], turnsTakenEarly: {} },
   );
@@ -1126,6 +1178,7 @@ function editResponsibility(state: GroupState, id: string, changes: Responsibili
     kind: changes.kind ?? current.kind,
     headcount: changes.headcount ?? current.headcount,
     requiresConfirmation: changes.requiresConfirmation ?? current.requiresConfirmation,
+    turnsGoTo: changes.turnsGoTo ?? current.turnsGoTo,
   };
   let next: GroupState = { ...state, responsibilities: state.responsibilities.map((r) => (r.id === id ? updated : r)) };
   if (updated.kind !== current.kind) {
@@ -1139,6 +1192,9 @@ function editResponsibility(state: GroupState, id: string, changes: Responsibili
       const everyone = next.members.filter((m) => m.leftAt === null).map((m) => m.id);
       next = withRotation(next, withQueueOrder(rotationOf(next, id), everyone));
     }
+  }
+  if (updated.turnsGoTo === 'person' && current.turnsGoTo === 'household' && updated.kind === 'turns') {
+    next = withRotation(next, splitHouseholdPlaces(next, rotationOf(next, id)));
   }
   if (updated.requiresConfirmation !== current.requiresConfirmation) {
     next = {
@@ -1200,4 +1256,222 @@ function reorderQueueByHand(state: GroupState, responsibilityId: string, queue: 
     return reject('invalid', 'The new order must list each Qualified Member exactly once');
   }
   return done(withRotation(state, withQueueOrder(rotation, queue)));
+}
+
+// ---------------------------------------------------------------------------
+// Households (docs/adr/0010-households.md)
+
+/**
+ * "Make a household": a new Household of at least two Members. Members already in another
+ * Household move (that one keeps its place, and ends if one Member is left). The schedule
+ * step then gives the new Household one place in each Job whose turns go to Households: the
+ * earliest place any of its Members had, so the dates already planned move as little as they can.
+ */
+function makeHousehold(state: GroupState, command: Extract<Command, { type: 'makeHousehold' }>, ctx: Context): Outcome {
+  const { householdId, memberIds } = command;
+  if (householdId.trim() === '') return reject('invalid', 'A Household needs an id');
+  if (state.households.some((h) => h.id === householdId)) return reject('invalid', 'Household id already exists');
+  const invalid = householdPickError(state, memberIds);
+  if (invalid) return invalid;
+  if (memberIds.length < 2) return reject('invalid', 'A household needs at least two people');
+  const name = householdName(command.name ?? null);
+  if (name === undefined) return reject('invalid', 'The name is too long');
+  const next: GroupState = { ...state, households: [...state.households, { id: householdId, name }] };
+  return done(joinHousehold(next, householdId, memberIds, ctx.now));
+}
+
+/** "Same household as…" someone already in one, or "Add someone" on the Household's sheet. */
+function addToHousehold(state: GroupState, householdId: string, memberIds: MemberId[], ctx: Context): Outcome {
+  if (!state.households.some((h) => h.id === householdId)) return reject('notFound', 'No such Household');
+  const invalid = householdPickError(state, memberIds);
+  if (invalid) return invalid;
+  return done(joinHousehold(state, householdId, memberIds, ctx.now));
+}
+
+function renameHousehold(state: GroupState, householdId: string, rawName: string | null): Outcome {
+  if (!state.households.some((h) => h.id === householdId)) return reject('notFound', 'No such Household');
+  const name = householdName(rawName);
+  if (name === undefined) return reject('invalid', 'The name is too long');
+  return done({ ...state, households: state.households.map((h) => (h.id === householdId ? { ...h, name } : h)) });
+}
+
+/** "Not in this household": they take turns on their own, from the back of the line. */
+function removeFromHousehold(state: GroupState, memberId: MemberId, ctx: Context): Outcome {
+  if (!isActiveMember(state, memberId)) return reject('notFound', 'No such Member');
+  if (householdOf(state, memberId) === null) return reject('invalid', 'They are not in a household');
+  return done(leaveHousehold(state, memberId, ctx.now));
+}
+
+function householdPickError(state: GroupState, memberIds: MemberId[]): Rejection | null {
+  if (memberIds.length === 0) return reject('invalid', 'Pick someone');
+  if (new Set(memberIds).size !== memberIds.length) return reject('invalid', 'Someone is listed twice');
+  if (memberIds.some((m) => !isActiveMember(state, m))) return reject('notFound', 'No such Member');
+  return null;
+}
+
+/** A trimmed name, `null` for none, or `undefined` when it is too long. */
+function householdName(raw: string | null): string | null | undefined {
+  const name = raw?.trim() || null;
+  return name !== null && name.length > MAX_HOUSEHOLD_NAME ? undefined : name;
+}
+
+function joinHousehold(state: GroupState, householdId: string, memberIds: MemberId[], now: Instant): GroupState {
+  let next = state;
+  for (const m of memberIds) if (householdOf(next, m) !== householdId) next = leaveHousehold(next, m, now);
+  const joining = new Set(memberIds);
+  return { ...next, members: next.members.map((m) => (joining.has(m.id) ? { ...m, householdId } : m)) };
+}
+
+/**
+ * A Member leaves their Household (they asked, they leave the Group, or a merge). The Household
+ * keeps its place, future turns and swaps with whoever is left: what was held under the leaving
+ * Member passes to the next one. With one Member left it ends. The Member who left takes turns
+ * on their own from the back of the line in those Jobs, like someone new.
+ */
+function leaveHousehold(state: GroupState, memberId: MemberId, now: Instant): GroupState {
+  const householdId = householdOf(state, memberId);
+  if (householdId === null) return state;
+  const others = householdMembers(state, householdId)
+    .filter((m) => m.id !== memberId)
+    .map((m) => m.id);
+  let next = others.length > 0 ? handOver(state, memberId, others[0], now) : state;
+  const ends = others.length < 2;
+  next = {
+    ...next,
+    members: next.members.map((m) =>
+      m.id === memberId || (ends && m.householdId === householdId) ? { ...m, householdId: null } : m,
+    ),
+    households: ends ? next.households.filter((h) => h.id !== householdId) : next.households,
+  };
+  const after = next;
+  return {
+    ...after,
+    rotations: after.rotations.map((r) =>
+      turnsByHousehold(after, r.responsibilityId) && others.length > 0 && r.queue.includes(others[0])
+        ? appendToQueue(r, memberId)
+        : r,
+    ),
+  };
+}
+
+/**
+ * Moves what `from` holds in the Jobs whose turns go to Households (their queue place, future
+ * seats, Can't-make-its, Covers and outstanding swaps) to `to`, a Member of the same Household.
+ */
+function handOver(state: GroupState, from: MemberId, to: MemberId, now: Instant): GroupState {
+  const jobs = new Set(state.responsibilities.filter((r) => turnsByHousehold(state, r.id)).map((r) => r.id));
+  if (jobs.size === 0) return state;
+  const swap = (id: MemberId) => (id === from ? to : id);
+  return {
+    ...state,
+    rotations: state.rotations.map((r) => (jobs.has(r.responsibilityId) ? collapsePlaces(r, swap) : r)),
+    assignments: state.assignments.map((a) =>
+      jobs.has(a.responsibilityId) && !isHistory(state, a, now) ? remapAssignment(a, swap) : a,
+    ),
+    makeUpTurns: state.makeUpTurns.map((t) =>
+      t.status === 'outstanding' && jobs.has(t.responsibilityId)
+        ? { ...t, debtorId: swap(t.debtorId), creditorId: swap(t.creditorId) }
+        : t,
+    ),
+  };
+}
+
+/**
+ * After every command: in each Job whose turns go to Households, everything is held under the
+ * Household's lead. A Household has one queue place, the earliest of its Members' places (the
+ * saved turn order carries over, so planned dates don't reshuffle), and the future seats,
+ * Can't-make-its, Covers and swaps of its Members become the Household's. A Cover or swap
+ * between Members of one Household can't stand: the Cover is withdrawn (the turn needs cover
+ * again) and the swap is cancelled. A no-op without Households.
+ */
+function settleHouseholds(state: GroupState, now: Instant): GroupState {
+  if (state.households.length === 0) return state;
+  const jobs = new Set(state.responsibilities.filter((r) => turnsByHousehold(state, r.id)).map((r) => r.id));
+  if (jobs.size === 0) return state;
+  const holderIn = (responsibilityId: string) => (id: MemberId) => turnHolder(state, id, responsibilityId);
+  let next: GroupState = {
+    ...state,
+    rotations: state.rotations.map((r) =>
+      jobs.has(r.responsibilityId) ? collapsePlaces(r, holderIn(r.responsibilityId)) : r,
+    ),
+    assignments: state.assignments.map((a) =>
+      jobs.has(a.responsibilityId) && !isHistory(state, a, now) ? remapAssignment(a, holderIn(a.responsibilityId)) : a,
+    ),
+    makeUpTurns: state.makeUpTurns.map((t) => {
+      if (t.status !== 'outstanding' || !jobs.has(t.responsibilityId)) return t;
+      const holder = holderIn(t.responsibilityId);
+      return { ...t, debtorId: holder(t.debtorId), creditorId: holder(t.creditorId) };
+    }),
+  };
+  for (const a of next.assignments) {
+    const request = a.coverageRequest;
+    if (!jobs.has(a.responsibilityId) || isHistory(next, a, now)) continue;
+    if (request?.cover?.kind === 'member' && request.cover.memberId === request.requestedBy) {
+      next = withdrawCover(next, a.id, now);
+    }
+  }
+  return closeMakeUpTurns(
+    next,
+    (t) => jobs.has(t.responsibilityId) && t.debtorId === t.creditorId,
+    'cancelled',
+    'householdChanged',
+    now,
+  );
+}
+
+/** Renames queue places; when two land on one holder, the earlier place stays (with its early turns). */
+function collapsePlaces(rotation: Rotation, holderOf: (id: MemberId) => MemberId): Rotation {
+  const queue: MemberId[] = [];
+  const early: Record<MemberId, number> = {};
+  for (const m of rotation.queue) {
+    const holder = holderOf(m);
+    if (queue.includes(holder)) continue;
+    queue.push(holder);
+    const count = rotation.turnsTakenEarly[m] ?? 0;
+    if (count > 0) early[holder] = count;
+  }
+  return { ...rotation, queue, turnsTakenEarly: early };
+}
+
+function remapAssignment(a: Assignment, map: (id: MemberId) => MemberId): Assignment {
+  const orNull = (id: MemberId | null) => (id === null ? null : map(id));
+  const request = a.coverageRequest;
+  return {
+    ...a,
+    memberId: orNull(a.memberId),
+    turnOf: orNull(a.turnOf),
+    coverageRequest: request && {
+      ...request,
+      requestedBy: orNull(request.requestedBy),
+      cover: request.cover?.kind === 'member' ? { ...request.cover, memberId: map(request.cover.memberId) } : request.cover,
+    },
+  };
+}
+
+/**
+ * A Job switched from "Each household" to "Each person": each Household's place goes to its
+ * Members, in the Group's order, so nobody waits longer than they did.
+ */
+function splitHouseholdPlaces(state: GroupState, rotation: Rotation): Rotation {
+  const queue: MemberId[] = [];
+  for (const m of rotation.queue) {
+    const householdId = householdOf(state, m);
+    const people = householdId === null ? [m] : [m, ...householdMembers(state, householdId).map((x) => x.id)];
+    for (const p of people) if (!queue.includes(p) && (p === m || !rotation.queue.includes(p))) queue.push(p);
+  }
+  return { ...rotation, queue };
+}
+
+/**
+ * Before "This is someone in the group" (ADR 0008): the real Member takes the Stand-in's place in
+ * their Household when they aren't in one already; then the Stand-in leaves it.
+ */
+function mergeHouseholds(state: GroupState, standInId: MemberId, intoId: MemberId, now: Instant): GroupState {
+  const householdId = householdOf(state, standInId);
+  if (householdId === null) return state;
+  const next =
+    householdOf(state, intoId) === null
+      ? { ...state, members: state.members.map((m) => (m.id === intoId ? { ...m, householdId } : m)) }
+      : state;
+  return leaveHousehold(next, standInId, now);
 }

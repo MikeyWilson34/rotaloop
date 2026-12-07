@@ -23,6 +23,7 @@ import type {
   RepeatPattern,
   ReplacementDuty,
   TimeOffHandling,
+  TurnsGoTo,
 } from '../engine';
 
 // ---------------------------------------------------------------------------
@@ -47,6 +48,14 @@ export interface MemberRow {
   is_admin: boolean;
   account_id: string | null;
   left_at: string | null;
+  /** Added by 20261127000000_households.sql; absent (on their own) in older selects. */
+  household_id?: string | null;
+}
+
+/** A Household (20261127000000_households.sql). Engine columns only (no group_id, created_at). */
+export interface HouseholdRow {
+  id: string;
+  name: string | null;
 }
 
 export interface ResponsibilityRow {
@@ -55,6 +64,8 @@ export interface ResponsibilityRow {
   name: string;
   /** Added by 20261124000000_headcount_jobs.sql; absent (take turns) in older selects. */
   kind?: JobKind;
+  /** Added by 20261127000000_households.sql; absent (each person) in older selects. */
+  turns_go_to?: TurnsGoTo;
   headcount: number;
   requires_confirmation: boolean;
   removed_at: string | null;
@@ -154,6 +165,8 @@ export interface HeadcountAnswerRow {
 export interface GroupRows {
   group: GroupRow;
   members: MemberRow[];
+  /** Optional so payloads from before 20261127000000_households.sql still read (as none). */
+  households?: HouseholdRow[];
   responsibilities: ResponsibilityRow[];
   rotations: RotationRow[];
   event_series: EventSeriesRow[];
@@ -212,12 +225,15 @@ export function rowsFromState(state: GroupState): GroupRows {
       is_admin: m.isAdmin,
       account_id: m.accountId,
       left_at: m.leftAt,
+      household_id: m.householdId,
     })),
+    households: state.households.map((h) => ({ id: h.id, name: h.name })),
     responsibilities: state.responsibilities.map((r, position) => ({
       id: r.id,
       position,
       name: r.name,
       kind: r.kind,
+      turns_go_to: r.turnsGoTo,
       headcount: r.headcount,
       requires_confirmation: r.requiresConfirmation,
       removed_at: r.removedAt,
@@ -333,11 +349,14 @@ export function stateFromRows(rows: GroupRows): GroupState {
       isAdmin: m.is_admin,
       accountId: m.account_id,
       leftAt: instantOrNull(m.left_at),
+      householdId: m.household_id ?? null,
     })),
+    households: (rows.households ?? []).map((h) => ({ id: h.id, name: h.name ?? null })),
     responsibilities: byPosition(rows.responsibilities).map((r) => ({
       id: r.id,
       name: r.name,
       kind: r.kind ?? 'turns',
+      turnsGoTo: r.turns_go_to ?? 'person',
       headcount: r.headcount,
       requiresConfirmation: r.requires_confirmation,
       removedAt: instantOrNull(r.removed_at ?? null),

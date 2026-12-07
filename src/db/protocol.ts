@@ -7,6 +7,7 @@ import type {
   Command,
   GroupSettings,
   HistoryEntry,
+  MemberId,
   NewEvent,
   NewEventSeries,
   NewResponsibility,
@@ -16,11 +17,13 @@ import type {
 
 /**
  * An engine command as a client may send it. `claimPlaceholder` happens only through a
- * claim link (`join`), and `addMember` adds a Placeholder Member: the server picks its id.
+ * claim link (`join`), `addMember` adds a Placeholder Member and `makeHousehold` makes a
+ * Household: the server picks their ids.
  */
 export type ClientCommand =
-  | Exclude<Command, { type: 'addMember' } | { type: 'claimPlaceholder' }>
-  | { type: 'addMember'; member: { name: string }; qualifiedFor?: ResponsibilityId[] };
+  | Exclude<Command, { type: 'addMember' } | { type: 'claimPlaceholder' } | { type: 'makeHousehold' }>
+  | { type: 'addMember'; member: { name: string }; qualifiedFor?: ResponsibilityId[] }
+  | { type: 'makeHousehold'; memberIds: MemberId[]; name?: string | null };
 
 export type ClientCommandType = ClientCommand['type'];
 

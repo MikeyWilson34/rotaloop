@@ -14,6 +14,7 @@ export type EventId = string;
 export type AssignmentId = string;
 export type TimeOffId = string;
 export type MakeUpTurnId = string;
+export type HouseholdId = string;
 
 // ---------------------------------------------------------------------------
 // Group and settings
@@ -43,7 +44,31 @@ export interface Member {
   accountId: string | null;
   /** Set when the Member left or was removed. Former Members keep their history. */
   leftAt: Instant | null;
+  /**
+   * The Household the Member shares turns with, or `null` (on their own: a household of one,
+   * which the app never calls that). Always `null` for a former Member. See ADR 0010.
+   */
+  householdId: HouseholdId | null;
 }
+
+/**
+ * Members of a Group who take turns together, like a couple or a family (ADR 0010). It always
+ * has at least two active Members: when only one would be left it ends (it leaves the state).
+ * Its Members are the active Members whose `householdId` points to it.
+ */
+export interface Household {
+  id: HouseholdId;
+  /** An optional name such as "The Wilsons". `null`: the app shows its Members' names. */
+  name: string | null;
+}
+
+/**
+ * Who a take-turns Job's turns go to (ADR 0010): each person (the default) or each Household.
+ * With `household`, a Household holds one place in the Rotation, its turns are stored under its
+ * lead (`householdLead` in households.ts), and every Member of it shares them. With no
+ * Households in the Group the two settings behave the same.
+ */
+export type TurnsGoTo = 'person' | 'household';
 
 /**
  * What kind of Job a Responsibility is (simplify ticket 09):
@@ -58,6 +83,8 @@ export interface Responsibility {
   name: string;
   /** Take turns or Headcount. Not to be confused with `headcount` below (people per turn). */
   kind: JobKind;
+  /** Each person or each Household ("Turns go to"). Only matters for a take-turns Job. */
+  turnsGoTo: TurnsGoTo;
   /** How many seats each Event needs (people per turn; always 1 for new Jobs). */
   headcount: number;
   requiresConfirmation: boolean;
@@ -247,6 +274,8 @@ export type MakeUpTurnClosedReason =
   | 'memberNoLongerQualified'
   | 'coverWithdrawn'
   | 'responsibilityRemoved'
+  /** The debtor and creditor ended up in one Household, which can't owe itself (ADR 0010). */
+  | 'householdChanged'
   /** The debtor was on Time Off at the coverer's next natural turn, so the swap lapsed. */
   | 'lapsed';
 
@@ -295,6 +324,8 @@ export interface GroupState {
   settings: GroupSettings;
   primaryResponsibilityId: ResponsibilityId | null;
   members: Member[];
+  /** The Group's Households (ADR 0010), in the order they were made. Ended ones are removed. */
+  households: Household[];
   /** In fill order: earlier Responsibilities are filled first at each Event. */
   responsibilities: Responsibility[];
   rotations: Rotation[];
@@ -331,12 +362,18 @@ export type NewTimeOff = Omit<TimeOff, 'removedAt' | 'retainedEventIds' | Option
 export type NewEvent = Omit<Event, 'skipDate' | 'responsibilityIds'> &
   Partial<Pick<Event, 'responsibilityIds'>>;
 
-/** `kind` defaults to `turns`. */
-export type NewResponsibility = Omit<Responsibility, 'removedAt' | 'kind'> & Partial<Pick<Responsibility, 'kind'>>;
+/**
+ * `kind` defaults to `turns`. `turnsGoTo` defaults to `household` once the Group has a
+ * Household (`addResponsibility`), else `person`.
+ */
+export type NewResponsibility = Omit<Responsibility, 'removedAt' | 'kind' | 'turnsGoTo'> &
+  Partial<Pick<Responsibility, 'kind' | 'turnsGoTo'>>;
 
 export type NewEventSeries = Omit<EventSeries, 'removedAt' | 'repeat'> & Partial<Pick<EventSeries, 'repeat'>>;
 
-export type ResponsibilityChanges = Partial<Pick<Responsibility, 'name' | 'kind' | 'headcount' | 'requiresConfirmation'>>;
+export type ResponsibilityChanges = Partial<
+  Pick<Responsibility, 'name' | 'kind' | 'headcount' | 'requiresConfirmation' | 'turnsGoTo'>
+>;
 
 export type EventSeriesChanges = Partial<Pick<EventSeries, 'name' | 'responsibilityIds' | 'repeat'>>;
 
@@ -393,6 +430,18 @@ export type Command =
    */
   | { type: 'mergeStandIn'; standInId: MemberId; intoMemberId: MemberId }
   | { type: 'renameMember'; memberId: MemberId; name: string }
+  /**
+   * "Make a household" / "Same household as…" (ADR 0010): a new Household of at least two
+   * Members. The caller picks the id (the server uses a fresh UUID). Members already in another
+   * Household move, and that Household may end.
+   */
+  | { type: 'makeHousehold'; householdId: HouseholdId; memberIds: MemberId[]; name?: string | null }
+  /** "Same household as…" someone already in one, or "Add someone" on the Household's sheet. */
+  | { type: 'addToHousehold'; householdId: HouseholdId; memberIds: MemberId[] }
+  /** "Rename". `null` or blank: the app shows the Members' names again. */
+  | { type: 'renameHousehold'; householdId: HouseholdId; name: string | null }
+  /** "Not in this household". When only one Member would be left, the Household ends. */
+  | { type: 'removeFromHousehold'; memberId: MemberId }
   | { type: 'setAdmin'; memberId: MemberId; isAdmin: boolean }
   | { type: 'addResponsibility'; responsibility: NewResponsibility; qualifiedMemberIds?: MemberId[] }
   | { type: 'editResponsibility'; responsibilityId: ResponsibilityId; changes: ResponsibilityChanges }

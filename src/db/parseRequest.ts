@@ -31,6 +31,14 @@ function fail(message: string): never {
   throw new InvalidRequest(message);
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** A UUID, lower-cased (Household ids are uuid columns). */
+function uuid(value: unknown, field: string): string {
+  if (typeof value !== 'string' || !UUID.test(value)) fail(`${field} must be a UUID`);
+  return value.toLowerCase();
+}
+
 function obj(value: unknown, field: string): Obj {
   if (typeof value !== 'object' || value === null || Array.isArray(value)) fail(`${field} must be an object`);
   return value as Obj;
@@ -169,6 +177,8 @@ const MAX_HEADCOUNT = 50;
 
 const JOB_KINDS = ['turns', 'headcount'] as const;
 
+const TURNS_GO_TO = ['person', 'household'] as const;
+
 function responsibility(value: unknown, field: string): NewResponsibility {
   const o = obj(value, field);
   const r: NewResponsibility = {
@@ -178,6 +188,7 @@ function responsibility(value: unknown, field: string): NewResponsibility {
     requiresConfirmation: bool(o.requiresConfirmation, `${field}.requiresConfirmation`),
   };
   if (o.kind !== undefined) r.kind = oneOf(o.kind, `${field}.kind`, JOB_KINDS);
+  if (o.turnsGoTo !== undefined) r.turnsGoTo = oneOf(o.turnsGoTo, `${field}.turnsGoTo`, TURNS_GO_TO);
   return r;
 }
 
@@ -186,6 +197,7 @@ function responsibilityChanges(value: unknown, field: string): ResponsibilityCha
   const changes: ResponsibilityChanges = {};
   if (o.name !== undefined) changes.name = name(o.name, `${field}.name`);
   if (o.kind !== undefined) changes.kind = oneOf(o.kind, `${field}.kind`, JOB_KINDS);
+  if (o.turnsGoTo !== undefined) changes.turnsGoTo = oneOf(o.turnsGoTo, `${field}.turnsGoTo`, TURNS_GO_TO);
   if (o.headcount !== undefined) changes.headcount = int(o.headcount, `${field}.headcount`, 1, MAX_HEADCOUNT);
   if (o.requiresConfirmation !== undefined) {
     changes.requiresConfirmation = bool(o.requiresConfirmation, `${field}.requiresConfirmation`);
@@ -330,6 +342,29 @@ export function parseClientCommand(value: unknown): ClientCommand {
       };
     case 'renameMember':
       return { type: 'renameMember', memberId: id(o.memberId, f('memberId')), name: name(o.name, f('name')) };
+    case 'makeHousehold': {
+      const command: Extract<ClientCommand, { type: 'makeHousehold' }> = {
+        type: 'makeHousehold',
+        memberIds: ids(o.memberIds, f('memberIds')),
+      };
+      const householdName = optional(o.name, (v) => nullable(v, (x) => optionalText(x, f('name'), MAX_NAME)));
+      if (householdName) command.name = householdName;
+      return command;
+    }
+    case 'addToHousehold':
+      return {
+        type: 'addToHousehold',
+        householdId: uuid(o.householdId, f('householdId')),
+        memberIds: ids(o.memberIds, f('memberIds')),
+      };
+    case 'renameHousehold':
+      return {
+        type: 'renameHousehold',
+        householdId: uuid(o.householdId, f('householdId')),
+        name: nullable(o.name, (x) => optionalText(x, f('name'), MAX_NAME)),
+      };
+    case 'removeFromHousehold':
+      return { type: 'removeFromHousehold', memberId: id(o.memberId, f('memberId')) };
     case 'setAdmin':
       return { type: 'setAdmin', memberId: id(o.memberId, f('memberId')), isAdmin: bool(o.isAdmin, f('isAdmin')) };
     case 'addResponsibility': {
@@ -387,7 +422,6 @@ export function parseClientCommand(value: unknown): ClientCommand {
   }
 }
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export function parseRequest(value: unknown): GroupCommandRequest {
   const o = obj(value, 'request');

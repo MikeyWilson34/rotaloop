@@ -59,6 +59,7 @@ export function timeOff(
 export interface ScenarioResponsibility {
   id: string;
   kind?: 'turns' | 'headcount';
+  turnsGoTo?: 'person' | 'household';
   headcount?: number;
   requiresConfirmation?: boolean;
   qualified: string[];
@@ -95,6 +96,7 @@ export function setup(scenario: Scenario = {}): GroupState {
       id: r.id,
       name: r.id,
       kind: r.kind,
+      turnsGoTo: r.turnsGoTo,
       headcount: r.headcount ?? 1,
       requiresConfirmation: r.requiresConfirmation ?? false,
       qualifiedMemberIds: r.qualified,
