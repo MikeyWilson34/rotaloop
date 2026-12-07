@@ -10,6 +10,18 @@
  * (src/schedule/views.ts) and the coverage rules (src/coverage/actions.ts).
  */
 import { assignmentActions, isOpenRequest } from '../coverage/actions';
+import {
+  bringSummary,
+  bringUnits,
+  hasBringList,
+  hostLine,
+  hostUnits,
+  isHost,
+  itemsOf,
+  itemUnit,
+  unitOfMember,
+  type BringData,
+} from '../db/bringList';
 import { firstName, qualifiedToAsk } from '../coverage/sheets';
 import { replacementDutyHolder } from '../engine/status';
 import type { Assignment, GroupState, HeadcountReply, Instant, MemberId } from '../engine/types';
@@ -45,6 +57,8 @@ export const HOME_DAYS = 7;
 export type HomeGroup = ScheduleGroup & {
   /** Recent schedule history (any order), for "moved" items in "Needs you". */
   history: HistoryRecord[];
+  /** The Group's Bring lists (family dinner ticket 04). Missing: none. */
+  bring?: BringData;
 };
 
 export type HomeContext = {
@@ -197,6 +211,10 @@ export type HeroView = TurnView & {
   mode: HeroMode;
   /** One short line under the date ("You're covering for Ben. Thank you!"), or null. */
   note: HeroNote | null;
+  /** A Job with a Bring list: the card says "You're hosting" (family dinner ticket 04). */
+  hosting?: boolean;
+  /** "4 on the bring list · 1 open", for the hosts. */
+  bringSummary?: string | null;
 };
 
 type Mine = Slot & { group: HomeGroup };
@@ -303,7 +321,82 @@ function heroView(m: Mine, ctx: HomeContext): HeroView {
   } else if (paid) {
     note = { tone: 'ok', text: swapSentence(paid, `you're taking ${paid.creditor}'s turn.`) };
   }
-  return { ...turn, mode: awaitingConfirmation(m, ctx) ? 'confirm' : 'cantMakeIt', note };
+  const bring = m.group.bring;
+  const hosting = !!bring && hasBringList(bring, m.assignment.responsibilityId);
+  const summary = hosting
+    ? bringSummary(itemsOf(bring.items, m.event.eventId, m.assignment.responsibilityId), bringUnits(m.group.state, bring))
+    : null;
+  return {
+    ...turn,
+    mode: awaitingConfirmation(m, ctx) ? 'confirm' : 'cantMakeIt',
+    note,
+    ...(hosting ? { hosting: true, bringSummary: summary } : {}),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Bring lines (family dinner ticket 04)
+
+/**
+ * A "Bring: Salad, Rolls" line in "This week" (or "Still needed: Ice" when nothing was given to
+ * the viewer but something is open). Not for the hosts: the big card covers their date.
+ */
+export type BringLineView = {
+  key: string;
+  groupId: string;
+  /** The date's turn, to open (the date's details). */
+  assignmentId: string;
+  date: string;
+  startsAt: Instant;
+  /** "Bring: Salad, Rolls" or "Still needed: Ice". */
+  title: string;
+  /** "Family dinner · Sun · Mikey & Sarah are hosting". */
+  sub: string;
+  /** Open items, as a pill, when the line is about the viewer's own items. */
+  openCount: number;
+};
+
+/** The viewer's bring lines for the next 7 days, soonest first. */
+export function bringLines(groups: HomeGroup[], ctx: HomeContext): BringLineView[] {
+  const today = todayOf(ctx);
+  const out: BringLineView[] = [];
+  for (const group of groups) {
+    const bring = group.bring;
+    if (!bring || bring.bringListJobIds.length === 0 || !me(group)) continue;
+    const units = bringUnits(group.state, bring);
+    const mine = unitOfMember(units, group.myMemberId);
+    if (!mine) continue;
+    for (const e of group.state.events) {
+      if (e.skipDate || started(e.startsAt, ctx.now)) continue;
+      const date = dateIn(e.startsAt, ctx.viewerTimeZone);
+      if (!inHomeWindow(date, today)) continue;
+      for (const job of group.state.responsibilities) {
+        if (!hasBringList(bring, job.id)) continue;
+        const seat = group.state.assignments.find((a) => a.eventId === e.id && a.responsibilityId === job.id);
+        if (!seat) continue;
+        const hosts = hostUnits(group.state, units, e.id, job.id);
+        if (isHost(hosts, group.myMemberId)) continue;
+        const items = itemsOf(bring.items, e.id, job.id);
+        const mineItems = items.filter((i) => itemUnit(i, units)?.key === mine.key);
+        const open = items.filter((i) => !itemUnit(i, units));
+        if (!mineItems.length && !open.length) continue;
+        const weekday = formatDayShort(date).split(',')[0];
+        out.push({
+          key: `${group.id}/bring:${e.id}:${job.id}`,
+          groupId: group.id,
+          assignmentId: seat.id,
+          date,
+          startsAt: e.startsAt,
+          title: mineItems.length
+            ? `Bring: ${mineItems.map((i) => i.text).join(', ')}`
+            : `Still needed: ${open.map((i) => i.text).join(', ')}`,
+          sub: `${job.name} · ${weekday} · ${hostLine(hosts)}`,
+          openCount: mineItems.length ? open.length : 0,
+        });
+      }
+    }
+  }
+  return out.sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt) || a.key.localeCompare(b.key));
 }
 
 // ---------------------------------------------------------------------------
@@ -513,6 +606,8 @@ export type HomeWeek = {
   nextTurn: string | null;
   /** No big card, but the week has dates already answered: "You're all set". */
   allSet: boolean;
+  /** "Bring: Salad" and "Still needed: Ice" lines, shown in "This week" by date. */
+  bringLines: BringLineView[];
 };
 
 export type HomeWeekOptions = Pick<AttentionOptions, 'canWithdraw'>;
@@ -547,11 +642,13 @@ export function homeWeek(groups: HomeGroup[], ctx: HomeContext, options: HomeWee
     .filter((e) => e !== first && !(e.turn && listed.has(e.turn.slot.key)))
     .map((e) => (e.turn ? turnView(e.turn, ctx) : (e.headcount as TurnView)));
   const next = mine.find((m) => !isOpenRequest(m.assignment));
+  const bring = bringLines(groups, ctx);
   return {
     hero,
     needsYou,
     thisWeek,
-    allSet: hero === null && thisWeek.length > 0,
+    bringLines: bring,
+    allSet: hero === null && (thisWeek.length > 0 || bring.length > 0),
     nextTurn: next ? `${next.slot.responsibilityName} · ${next.group.name} · ${formatDayShort(next.event.date)}` : null,
   };
 }

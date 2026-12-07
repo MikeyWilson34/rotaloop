@@ -9,6 +9,7 @@ import { PGlite } from '@electric-sql/pglite';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
+import { bringDataByGroup, bringPayload, EMPTY_BRING_DATA, type BringListRows } from '../bringList';
 import type { GroupRows } from '../groupRows';
 import { persistPayload, type GroupStore, type PersistInput } from '../handleGroupCommand';
 
@@ -108,6 +109,19 @@ export async function createTestDb(): Promise<TestDb> {
     markDeleted: (groupId, accountId) =>
       as('service_role', null, async () => {
         const { rows } = await db.query<{ ok: boolean }>('select public.mark_group_deleted($1, $2) as ok', [groupId, accountId]);
+        return rows[0].ok;
+      }),
+    loadBring: (groupId) =>
+      as('service_role', null, async () => {
+        const { rows } = await db.query<{ rows: BringListRows }>('select public.bring_list_rows($1::uuid[]) as rows', [[groupId]]);
+        return bringDataByGroup(rows[0].rows).get(groupId) ?? EMPTY_BRING_DATA;
+      }),
+    applyBring: (groupId, plan) =>
+      as('service_role', null, async () => {
+        const { rows } = await db.query<{ ok: boolean }>('select public.apply_bring_list_change($1, $2::jsonb) as ok', [
+          groupId,
+          JSON.stringify(bringPayload(plan)),
+        ]);
         return rows[0].ok;
       }),
   };

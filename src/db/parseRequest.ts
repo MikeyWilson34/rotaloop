@@ -14,6 +14,7 @@ import type {
   RepeatPattern,
   ResponsibilityChanges,
 } from '../engine';
+import { MAX_ITEM_TEXT, type BringCommand, type BringTo } from './bringList';
 import type { ClientCommand, GroupCommandRequest } from './protocol';
 
 export class InvalidRequest extends Error {}
@@ -423,6 +424,52 @@ export function parseClientCommand(value: unknown): ClientCommand {
 }
 
 
+/** Who brings an item: `null` (Anyone), `{ householdId }` or `{ memberId }`. */
+function bringTo(value: unknown, field: string): BringTo {
+  if (value === null) return null;
+  const o = obj(value, field);
+  if (o.householdId !== undefined && o.memberId === undefined) return { householdId: uuid(o.householdId, `${field}.householdId`) };
+  if (o.memberId !== undefined && o.householdId === undefined) return { memberId: id(o.memberId, `${field}.memberId`) };
+  return fail(`${field} must be null, { householdId } or { memberId }`);
+}
+
+/** A Bring list command (docs/adr/0011-bring-list.md). Item text is checked again by the planner. */
+export function parseBringCommand(value: unknown): BringCommand {
+  const o = obj(value, 'command');
+  const f = (field: string) => `command.${field}`;
+  const itemText = (v: unknown, field: string) => text(v, field, MAX_ITEM_TEXT);
+  switch (o.type) {
+    case 'addItem':
+      return {
+        type: 'addItem',
+        eventId: id(o.eventId, f('eventId')),
+        responsibilityId: id(o.responsibilityId, f('responsibilityId')),
+        text: itemText(o.text, f('text')),
+        to: bringTo(o.to ?? null, f('to')),
+      };
+    case 'editItem': {
+      const command: Extract<BringCommand, { type: 'editItem' }> = { type: 'editItem', itemId: uuid(o.itemId, f('itemId')) };
+      if (o.text !== undefined) command.text = itemText(o.text, f('text'));
+      if (o.to !== undefined) command.to = bringTo(o.to, f('to'));
+      return command;
+    }
+    case 'removeItem':
+    case 'claimItem':
+    case 'giveBackItem':
+      return { type: o.type, itemId: uuid(o.itemId, f('itemId')) };
+    case 'startFromLastTime':
+      return {
+        type: 'startFromLastTime',
+        eventId: id(o.eventId, f('eventId')),
+        responsibilityId: id(o.responsibilityId, f('responsibilityId')),
+      };
+    case 'setBringList':
+      return { type: 'setBringList', responsibilityId: id(o.responsibilityId, f('responsibilityId')), on: bool(o.on, f('on')) };
+    default:
+      return fail(`Unknown bring list command ${String(o.type)}`);
+  }
+}
+
 export function parseRequest(value: unknown): GroupCommandRequest {
   const o = obj(value, 'request');
   switch (o.action) {
@@ -462,6 +509,9 @@ export function parseRequest(value: unknown): GroupCommandRequest {
     case 'deleteGroup':
       if (typeof o.groupId !== 'string' || !UUID.test(o.groupId)) fail('groupId must be a UUID');
       return { action: 'deleteGroup', groupId: o.groupId.toLowerCase() };
+    case 'bringList':
+      if (typeof o.groupId !== 'string' || !UUID.test(o.groupId)) fail('groupId must be a UUID');
+      return { action: 'bringList', groupId: o.groupId.toLowerCase(), command: parseBringCommand(o.command) };
     case 'join': {
       const request: Extract<GroupCommandRequest, { action: 'join' }> = {
         action: 'join',

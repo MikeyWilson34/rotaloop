@@ -2,14 +2,16 @@
  * Loading Home: the cross-group schedule (`useMySchedule`, with its Realtime) plus what Home
  * needs on top, for all the Groups at once: Rotations (who is Qualified to cover), outstanding
  * Make-up Turns (the hero's and attention notes) and the last two weeks of schedule history
- * ("moved" notices and the Admins' recent changes). Three extra queries, whatever the number
+ * ("moved" notices and the Admins' recent changes), and the Bring lists. Four extra queries, whatever the number
  * of Groups; they re-run whenever the schedule reloads.
  */
 import { useEffect, useMemo, useState } from 'react';
 
 import { fetchFeed } from '../activity/data';
+import { EMPTY_BRING_DATA, type BringData } from '../db/bringList';
 import { toInstant, type MakeUpTurnRow, type RotationRow } from '../db/groupRows';
 import type { MakeUpTurn, Rotation } from '../engine';
+import { fetchBringData } from '../lib/bringList';
 import type { Loadable } from '../lib/groups';
 import { useMySchedule } from '../lib/schedule';
 import { supabase } from '../lib/supabase';
@@ -22,6 +24,8 @@ type Extras = {
   rotations: Map<string, Rotation[]>;
   makeUpTurns: Map<string, MakeUpTurn[]>;
   history: Map<string, HomeGroup['history']>;
+  /** Bring lists (family dinner ticket 04); empty when the server has none yet. */
+  bring: Map<string, BringData>;
 };
 
 function push<T>(map: Map<string, T[]>, key: string, value: T) {
@@ -31,10 +35,10 @@ function push<T>(map: Map<string, T[]>, key: string, value: T) {
 }
 
 export async function fetchHomeExtras(groupIds: string[], now: Date = new Date()): Promise<Extras> {
-  const extras: Extras = { rotations: new Map(), makeUpTurns: new Map(), history: new Map() };
+  const extras: Extras = { rotations: new Map(), makeUpTurns: new Map(), history: new Map(), bring: new Map() };
   if (groupIds.length === 0) return extras;
   const since = new Date(now.getTime() - HOME_HISTORY_DAYS * 24 * 60 * 60 * 1000).toISOString();
-  const [rotations, turns, history] = await Promise.all([
+  const [rotations, turns, history, bring] = await Promise.all([
     supabase.from('rotations').select('group_id, responsibility_id, position, queue, turns_taken_early').in('group_id', groupIds),
     supabase
       .from('make_up_turns')
@@ -42,7 +46,9 @@ export async function fetchHomeExtras(groupIds: string[], now: Date = new Date()
       .in('group_id', groupIds)
       .eq('status', 'outstanding'),
     fetchFeed(groupIds, { since, limit: 500 }),
+    fetchBringData(groupIds),
   ]);
+  extras.bring = bring;
   if (rotations.error) throw rotations.error;
   if (turns.error) throw turns.error;
   for (const r of (rotations.data ?? []) as unknown as (RotationRow & { group_id: string })[]) {
@@ -106,6 +112,7 @@ export function useHomeData(): Loadable<HomeData> {
         ...g,
         state: { ...g.state, rotations: value.rotations.get(g.id) ?? [], makeUpTurns: value.makeUpTurns.get(g.id) ?? [] },
         history: value.history.get(g.id) ?? [],
+        bring: value.bring.get(g.id) ?? EMPTY_BRING_DATA,
       })),
     };
   }, [data, extras]);

@@ -31,6 +31,7 @@ import {
   type JobView,
   type TurnOrderJob,
 } from '@/lib/groupPage';
+import { runBringCommand, useBringData } from '@/lib/bringList';
 import { deleteGroupConfirm, realMemberCount, youDeletedMessage } from '@/lib/deleteGroup';
 import { deleteGroup } from '@/lib/groupCommand';
 import { groupCommandMessage } from '@/lib/groupErrors';
@@ -137,6 +138,7 @@ function SettingsBody({
   const [editing, setEditing] = useState<JobView | 'new' | null>(null);
   const [addingOff, setAddingOff] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
+  const bring = useBringData(group.id, group.stateVersion);
   const [sheet, setSheet] = useState<'name' | 'timeZone' | 'qr' | 'leave' | 'delete' | null>(null);
   const confirmDelete = deleteGroupConfirm(group.name, realMemberCount(group.state));
   const [busy, setBusy] = useState(false);
@@ -276,7 +278,18 @@ function SettingsBody({
       </View>
 
       {editing ? (
-        <JobEditSheet group={group} job={editing === 'new' ? null : editing} run={run} onClose={() => setEditing(null)} />
+        <JobEditSheet
+          group={group}
+          job={editing === 'new' ? null : editing}
+          run={run}
+          bringListOn={editing !== 'new' && bring.data.bringListJobIds.includes(editing.responsibilityId)}
+          setBringList={async (responsibilityId, on) => {
+            const failed = await runBringCommand(group.id, { type: 'setBringList', responsibilityId, on });
+            if (!failed) await bring.reload();
+            return failed;
+          }}
+          onClose={() => setEditing(null)}
+        />
       ) : null}
       {orderingJob ? <TurnOrderSheet job={orderingJob} run={run} onClose={() => setOrdering(null)} /> : null}
       {addingOff ? <AddDateOffSheet group={group} run={run} onClose={() => setAddingOff(false)} /> : null}

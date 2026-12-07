@@ -1,9 +1,11 @@
 import { router } from 'expo-router';
-import { CircleAlert, Info } from 'lucide-react-native';
+import { ChevronDown, ChevronRight, CircleAlert, Info } from 'lucide-react-native';
 import { useState } from 'react';
-import { View } from 'react-native';
+import { Pressable, View } from 'react-native';
 
 import { CantMakeItSheet, CoverPickerSheet } from '@/components/assignment/CoverageSheets';
+import { BringListSection, EditItemSheet } from '@/components/bring/BringList';
+import { useBringList } from '@/components/bring/useBringList';
 import { Button, InfoNote, Notice, Sheet, showToast, Text } from '@/components/ui';
 import {
   busyNote,
@@ -13,6 +15,7 @@ import {
   coverPreviewMessage,
   type SheetContext,
 } from '@/coverage/sheets';
+import type { BringData } from '@/db/bringList';
 import { isQualified } from '@/engine/state';
 import type { CoverTarget } from '@/engine/types';
 import { firstName, type TurnRow } from '@/lib/groupPage';
@@ -33,22 +36,45 @@ import type { RunCommand } from './runCommand';
  *   covering", or, if you asked, "I can make it after all".
  * A cover's toast is the engine's swap sentence ("Sam's covering for you on Nov 29. ...").
  * The full details page (history) is one tap further.
+ *
+ * A Job with a Bring list (family dinner ticket 04) adds the date's list under who's hosting.
+ * For the hosts the footer is a quiet "Done", and "Can't make it" moves under More options.
  */
 export function TurnSheet({
   group,
   row,
   myMemberId,
   run,
+  bring,
+  reloadBring,
+  focusBring,
   onClose,
 }: {
   group: GroupDetails;
   row: TurnRow;
   myMemberId: string | null;
   run: RunCommand;
+  /** The Group's Bring list data; the section shows when this Job has a Bring list. */
+  bring: BringData;
+  reloadBring: () => Promise<void>;
+  /** Opened to hand out the list: focus the item field. */
+  focusBring?: boolean;
   onClose: () => void;
 }) {
   const { colors, fonts, space } = useTheme();
   const [step, setStep] = useState<'details' | 'cant' | 'pick'>('details');
+  const [moreOpen, setMoreOpen] = useState(false);
+  const responsibilityId = group.state.assignments.find((a) => a.id === row.assignmentId)?.responsibilityId ?? '';
+  const list = useBringList({
+    groupId: group.id,
+    state: group.state,
+    data: bring,
+    reload: reloadBring,
+    eventId: row.eventId,
+    responsibilityId,
+    myMemberId,
+  });
+  const bringView = list.view;
   /** What choosing in "Who is covering?" does: hand over this turn, or cover the open one. */
   const [pickMode, setPickMode] = useState<'decline' | 'markCovered'>('decline');
   const [busy, setBusy] = useState(false);
@@ -102,6 +128,20 @@ export function TurnSheet({
   function details() {
     onClose();
     router.push({ pathname: '/assignment/[groupId]/[assignmentId]', params: { groupId: group.id, assignmentId: row.assignmentId } });
+  }
+
+  if (list.editing && bringView) {
+    return (
+      <EditItemSheet
+        item={list.editing}
+        chips={bringView.chips}
+        busy={list.busy}
+        error={list.editError}
+        onSave={list.saveEdit}
+        onDelete={list.deleteEdit}
+        onClose={() => list.edit(null)}
+      />
+    );
   }
 
   const cant = step === 'cant' && ctx ? cantMakeItView(ctx, row.assignmentId) : null;
@@ -175,6 +215,20 @@ export function TurnSheet({
       />
     );
   }
+  // A host handing out the bring list gets a quiet Done; Can't make it moves under More options.
+  const hostDone = !!bringView?.amHost && !row.needsCover;
+  const moreCant =
+    hostDone && canDecline ? (
+      <Button
+        label={forName ? `${forName} can't make it` : "Can't make it"}
+        variant="quietDanger"
+        onPress={() => {
+          setError(null);
+          setStep('cant');
+        }}
+      />
+    ) : null;
+  if (hostDone) action = <Button label="Done" size="lg" variant="secondary" disabled={busy || list.busy} onPress={onClose} />;
   const pickWho =
     row.needsCover && myMemberId ? (
       <Button
@@ -204,6 +258,7 @@ export function TurnSheet({
     row.coveringFor ? `Covering for ${row.coveringFor}` : null,
     row.swappedWith ? `Swapped with ${row.swappedWith}` : null,
     row.breakFor ? `Break for ${row.breakFor}` : null,
+    bringView && !row.needsCover && person.kind !== 'open' ? 'Hosting' : null,
   ].filter(Boolean) as string[];
 
   return (
@@ -262,6 +317,38 @@ export function TurnSheet({
         </InfoNote>
       ) : null}
       {error ? <Notice>{error}</Notice> : null}
+      {bringView ? (
+        <BringListSection
+          view={bringView}
+          draft={list.draft}
+          onDraft={list.setDraft}
+          busy={list.busy}
+          error={list.error}
+          note={list.note}
+          autoFocus={focusBring}
+          onAdd={list.add}
+          onStartFromLastTime={list.startFromLastTime}
+          onClaim={list.claim}
+          onGiveBack={list.giveBack}
+          onEdit={list.edit}
+        />
+      ) : null}
+      {moreCant ? (
+        <>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ expanded: moreOpen }}
+            accessibilityLabel="More options"
+            onPress={() => setMoreOpen((o) => !o)}
+            style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 48 }}>
+            {moreOpen ? <ChevronDown size={18} color={colors.textSecondary} /> : <ChevronRight size={18} color={colors.textSecondary} />}
+            <Text color="textSecondary" style={{ fontWeight: '800', fontSize: 14 }}>
+              More options
+            </Text>
+          </Pressable>
+          {moreOpen ? moreCant : null}
+        </>
+      ) : null}
     </Sheet>
   );
 }

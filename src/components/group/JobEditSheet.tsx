@@ -1,12 +1,15 @@
+import { ChevronDown, ChevronRight, ClipboardList } from 'lucide-react-native';
 import { useMemo, useState } from 'react';
+import { Pressable, View } from 'react-native';
 
 import { JobRow } from '@/components/setup/JobRow';
 import { RepeatSheet, TimeSheet } from '@/components/setup/JobSheets';
-import { Button, ConfirmSheet, Notice, Sheet, showToast } from '@/components/ui';
+import { Button, ConfirmSheet, Notice, SettingsList, Sheet, showToast, SwitchRow, Text } from '@/components/ui';
 import { newJobDraft, type JobDraft } from '@/lib/groupCreate';
 import { checkJob, deleteJobCommands, jobEditCommands, newJobCommands, type JobView } from '@/lib/groupPage';
 import { todayIn } from '@/lib/groupSetup';
 import type { GroupDetails } from '@/lib/groups';
+import { useTheme } from '@/theme';
 
 import type { RunCommand } from './runCommand';
 
@@ -15,19 +18,31 @@ import type { RunCommand } from './runCommand';
  * `[Greeter] · [every Sunday ▾] · [10:00am]`. Saving refills the turns; deleting removes its
  * upcoming dates (history stays). Only one sheet shows at a time, so picking how often or what
  * time hides this one for a moment.
+ *
+ * More options holds the job's "Bring list" switch (family dinner ticket 04), for jobs that take
+ * turns. It is saved after the job itself.
  */
 export function JobEditSheet({
   group,
   job,
   run,
+  bringListOn = false,
+  setBringList,
   onClose,
 }: {
   group: GroupDetails;
   /** null: a new job. */
   job: JobView | null;
   run: RunCommand;
+  /** The job's "Bring list" switch as saved. */
+  bringListOn?: boolean;
+  /** Saves the switch; resolves to an error message or null. Without it the switch is hidden. */
+  setBringList?: (responsibilityId: string, on: boolean) => Promise<string | null>;
   onClose: () => void;
 }) {
+  const { colors, space } = useTheme();
+  const [bringList, setBringListDraft] = useState(bringListOn);
+  const [moreOpen, setMoreOpen] = useState(false);
   const today = useMemo(() => todayIn(group.timeZone, new Date()), [group.timeZone]);
   const [draft, setDraft] = useState<JobDraft>(() => job?.draft ?? newJobDraft(today));
   const [picking, setPicking] = useState<'repeat' | 'time' | 'delete' | null>(null);
@@ -55,13 +70,25 @@ export function JobEditSheet({
     const commands = job
       ? jobEditCommands(group.state, job, draft, group.timeZone, now)
       : newJobCommands(group.state, draft, group.timeZone, now);
-    if (commands.length === 0) {
+    // A job that doesn't take turns has no bring list.
+    const wantBring = bringList && draft.type === 'turns';
+    const bringChanged = !!setBringList && wantBring !== bringListOn;
+    if (commands.length === 0 && !bringChanged) {
       onClose();
       return;
     }
     setBusy(true);
     setError(null);
-    const ok = await runAll(commands, job ? 'saveSeries' : 'saveResponsibility');
+    let ok = await runAll(commands, job ? 'saveSeries' : 'saveResponsibility');
+    const added = commands.find((c) => c.type === 'addResponsibility');
+    const responsibilityId = job?.responsibilityId ?? (added?.type === 'addResponsibility' ? added.responsibility.id : null);
+    if (ok && bringChanged && setBringList && responsibilityId) {
+      const failed = await setBringList(responsibilityId, wantBring);
+      if (failed) {
+        setError(failed);
+        ok = false;
+      }
+    }
     setBusy(false);
     if (!ok) return;
     onClose();
@@ -111,6 +138,33 @@ export function JobEditSheet({
           onPickRepeat={() => setPicking('repeat')}
           onPickTime={() => setPicking('time')}
         />
+        {setBringList && draft.type === 'turns' ? (
+          <View>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ expanded: moreOpen }}
+              accessibilityLabel="More options"
+              onPress={() => setMoreOpen((o) => !o)}
+              style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 48, marginTop: space.xs }}>
+              {moreOpen ? <ChevronDown size={18} color={colors.textSecondary} /> : <ChevronRight size={18} color={colors.textSecondary} />}
+              <Text color="textSecondary" style={{ fontWeight: '800', fontSize: 14 }}>
+                More options
+              </Text>
+            </Pressable>
+            {moreOpen ? (
+              <SettingsList>
+                <SwitchRow
+                  icon={ClipboardList}
+                  label="Bring list"
+                  description="Hosts hand out what others should bring."
+                  value={bringList}
+                  onValueChange={setBringListDraft}
+                  disabled={busy}
+                />
+              </SettingsList>
+            ) : null}
+          </View>
+        ) : null}
         {error ? <Notice>{error}</Notice> : null}
       </Sheet>
       <RepeatSheet

@@ -4,7 +4,7 @@ import { Pressable, View } from 'react-native';
 
 import { GroupTile } from '@/components/group/GroupTile';
 import { Text } from '@/components/ui';
-import type { GroupCardView, TurnView } from '@/home/home';
+import type { BringLineView, GroupCardView, TurnView } from '@/home/home';
 import { dayOfMonth, monthAbbrev } from '@/schedule/format';
 import { useTheme } from '@/theme';
 
@@ -75,40 +75,103 @@ function TurnPill({ turn }: { turn: TurnView }) {
   );
 }
 
-/** "This week": the viewer's other turns in the next 7 days (prototype `.list` of `.li`). */
-export function ThisWeekList({ turns, onOpen }: { turns: TurnView[]; onOpen: (turn: TurnView) => void }) {
+function OpenPill({ count }: { count: number }) {
+  const { colors, fonts, radii } = useTheme();
+  return (
+    <View style={{ minHeight: 24, paddingHorizontal: 8, borderRadius: radii.pill, backgroundColor: colors.warningTint, justifyContent: 'center' }}>
+      <Text style={{ fontFamily: fonts.bold, fontSize: 12, lineHeight: 16, color: colors.warningText }}>{`${count} open`}</Text>
+    </View>
+  );
+}
+
+/** A "Bring: Salad, Rolls" or "Still needed: Ice" row (family dinner ticket 04). */
+function BringRow({ line, first, onOpen }: { line: BringLineView; first: boolean; onOpen: () => void }) {
   const { colors, fonts } = useTheme();
   return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={`${line.title}. ${line.sub}.${line.openCount ? ` ${line.openCount} open.` : ''}`}
+      onPress={onOpen}
+      style={({ pressed }) => ({
+        flexDirection: 'row',
+        alignItems: 'center',
+        gap: 12,
+        minHeight: 64,
+        paddingVertical: 12,
+        paddingHorizontal: 16,
+        borderTopWidth: first ? 0 : 1,
+        borderTopColor: colors.border,
+        backgroundColor: pressed ? colors.surfaceAlt : 'transparent',
+      })}>
+      <DateBox date={line.date} />
+      <View style={{ flex: 1, minWidth: 0 }}>
+        <Text numberOfLines={1} style={{ fontFamily: fonts.bold, fontSize: 15, lineHeight: 21 }}>
+          {line.title}
+        </Text>
+        <Text numberOfLines={1} variant="caption" color="textSecondary" style={{ fontSize: 13, lineHeight: 18 }}>
+          {line.sub}
+        </Text>
+      </View>
+      {line.openCount ? <OpenPill count={line.openCount} /> : null}
+    </Pressable>
+  );
+}
+
+/**
+ * "This week": the viewer's other turns in the next 7 days (prototype `.list` of `.li`), and
+ * their bring lines, by date.
+ */
+export function ThisWeekList({
+  turns,
+  bringLines = [],
+  onOpen,
+  onOpenBring,
+}: {
+  turns: TurnView[];
+  bringLines?: BringLineView[];
+  onOpen: (turn: TurnView) => void;
+  onOpenBring?: (line: BringLineView) => void;
+}) {
+  const { colors, fonts } = useTheme();
+  const rows = [
+    ...turns.map((t) => ({ startsAt: t.startsAt, turn: t, line: null as BringLineView | null })),
+    ...bringLines.map((l) => ({ startsAt: l.startsAt, turn: null as TurnView | null, line: l })),
+  ].sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
+  return (
     <ListCard>
-      {turns.map((t, i) => (
-        <Pressable
-          key={t.key}
-          accessibilityRole="button"
-          accessibilityLabel={`${t.responsibilityName}, ${t.groupName}. ${t.dayLabel}, ${t.timeLabel}.${t.headcount ? ` ${headcountPill(t)}` : t.needsCover ? ' Needs cover.' : t.covering ? ' Covering.' : ''}`}
-          onPress={() => onOpen(t)}
-          style={({ pressed }) => ({
-            flexDirection: 'row',
-            alignItems: 'center',
-            gap: 12,
-            minHeight: 64,
-            paddingVertical: 12,
-            paddingHorizontal: 16,
-            borderTopWidth: i === 0 ? 0 : 1,
-            borderTopColor: colors.border,
-            backgroundColor: pressed ? colors.surfaceAlt : 'transparent',
-          })}>
-          <DateBox date={t.date} />
-          <View style={{ flex: 1, minWidth: 0 }}>
-            <Text numberOfLines={1} style={{ fontFamily: fonts.bold, fontSize: 15, lineHeight: 21 }}>
-              {t.responsibilityName}
-            </Text>
-            <Text numberOfLines={1} variant="caption" color="textSecondary" style={{ fontSize: 13, lineHeight: 18 }}>
-              {t.headcount ? `${t.groupName} · ${t.timeLabel} · ${t.headcount.summary}` : `${t.groupName} · ${t.timeLabel}`}
-            </Text>
-          </View>
-          <TurnPill turn={t} />
-        </Pressable>
-      ))}
+      {rows.map(({ turn: t, line }, i) =>
+        line ? (
+          <BringRow key={line.key} line={line} first={i === 0} onOpen={() => onOpenBring?.(line)} />
+        ) : t ? (
+          <Pressable
+            key={t.key}
+            accessibilityRole="button"
+            accessibilityLabel={`${t.responsibilityName}, ${t.groupName}. ${t.dayLabel}, ${t.timeLabel}.${t.headcount ? ` ${headcountPill(t)}` : t.needsCover ? ' Needs cover.' : t.covering ? ' Covering.' : ''}`}
+            onPress={() => onOpen(t)}
+            style={({ pressed }) => ({
+              flexDirection: 'row',
+              alignItems: 'center',
+              gap: 12,
+              minHeight: 64,
+              paddingVertical: 12,
+              paddingHorizontal: 16,
+              borderTopWidth: i === 0 ? 0 : 1,
+              borderTopColor: colors.border,
+              backgroundColor: pressed ? colors.surfaceAlt : 'transparent',
+            })}>
+            <DateBox date={t.date} />
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text numberOfLines={1} style={{ fontFamily: fonts.bold, fontSize: 15, lineHeight: 21 }}>
+                {t.responsibilityName}
+              </Text>
+              <Text numberOfLines={1} variant="caption" color="textSecondary" style={{ fontSize: 13, lineHeight: 18 }}>
+                {t.headcount ? `${t.groupName} · ${t.timeLabel} · ${t.headcount.summary}` : `${t.groupName} · ${t.timeLabel}`}
+              </Text>
+            </View>
+            <TurnPill turn={t} />
+          </Pressable>
+        ) : null,
+      )}
     </ListCard>
   );
 }

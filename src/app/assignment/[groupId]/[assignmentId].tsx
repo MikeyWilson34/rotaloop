@@ -5,12 +5,17 @@ import { ActivityIndicator, Pressable, RefreshControl, ScrollView, View } from '
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { AssignmentActions } from '@/components/assignment/AssignmentActions';
+import { BringListSection, EditItemSheet } from '@/components/bring/BringList';
+import { useBringList } from '@/components/bring/useBringList';
 import { GroupTile } from '@/components/group/GroupTile';
 import { eventTimeText, Tag } from '@/components/schedule/cards';
 import { Timeline } from '@/components/schedule/history';
 import { openAssignment } from '@/components/schedule/parts';
 import { Button, Notice, StatusPill, Text } from '@/components/ui';
+import type { BringData } from '@/db/bringList';
+import { useBringData } from '@/lib/bringList';
 import { deviceTimeZone, myMember } from '@/lib/groupViews';
+import type { GroupDetails } from '@/lib/groups';
 import { GROUP_GONE, useGroup, useSendBackIfDeleted } from '@/lib/groups';
 import { useHistory } from '@/lib/schedule';
 import { useSession } from '@/lib/session';
@@ -28,7 +33,13 @@ import { useTheme } from '@/theme';
  * `AssignmentActions`. `?action=decline|markCovered` opens that sheet on arrival.
  */
 export default function AssignmentScreen() {
-  const { groupId, assignmentId, action } = useLocalSearchParams<{ groupId: string; assignmentId: string; action?: string }>();
+  const { groupId, assignmentId, action, bring: focusBring } = useLocalSearchParams<{
+    groupId: string;
+    assignmentId: string;
+    action?: string;
+    /** "1": opened to hand out the bring list (focus the item field). */
+    bring?: string;
+  }>();
   const { colors, space, minTapTarget, fonts } = useTheme();
   const { session } = useSession();
   const accountId = session?.user.id ?? null;
@@ -45,6 +56,7 @@ export default function AssignmentScreen() {
     : null;
   const found = group && assignmentId ? findSlot(group, assignmentId, now, viewerTimeZone) : null;
   const assignment = data?.state.assignments.find((a) => a.id === assignmentId);
+  const bring = useBringData(groupId, data?.stateVersion);
   const history = useHistory(groupId, data?.stateVersion, {
     assignmentId,
     makeUpTurnId: assignment?.makeUpTurnId ?? null,
@@ -152,6 +164,16 @@ export default function AssignmentScreen() {
             initialSheet={action}
           />
         </View>
+
+        <DateBringList
+          group={data}
+          bring={bring.data}
+          reload={bring.reload}
+          eventId={event.eventId}
+          responsibilityId={slot.responsibilityId}
+          myMemberId={me.id}
+          focus={focusBring === '1'}
+        />
 
         <View style={{ gap: space.md }}>
           <Text variant="title3" accessibilityRole="header">
@@ -318,6 +340,57 @@ function InfoBox({
       <Text variant="subhead" style={{ flex: 1 }}>
         {text}
       </Text>
+    </View>
+  );
+}
+
+/** The date's Bring list (family dinner ticket 04), when its Job has one. */
+function DateBringList({
+  group,
+  bring,
+  reload,
+  eventId,
+  responsibilityId,
+  myMemberId,
+  focus,
+}: {
+  group: GroupDetails;
+  bring: BringData;
+  reload: () => Promise<void>;
+  eventId: string;
+  responsibilityId: string;
+  myMemberId: string;
+  focus: boolean;
+}) {
+  const list = useBringList({ groupId: group.id, state: group.state, data: bring, reload, eventId, responsibilityId, myMemberId });
+  if (!list.view) return null;
+  return (
+    <View>
+      <BringListSection
+        view={list.view}
+        draft={list.draft}
+        onDraft={list.setDraft}
+        busy={list.busy}
+        error={list.error}
+        note={list.note}
+        autoFocus={focus}
+        onAdd={list.add}
+        onStartFromLastTime={list.startFromLastTime}
+        onClaim={list.claim}
+        onGiveBack={list.giveBack}
+        onEdit={list.edit}
+      />
+      {list.editing ? (
+        <EditItemSheet
+          item={list.editing}
+          chips={list.view.chips}
+          busy={list.busy}
+          error={list.editError}
+          onSave={list.saveEdit}
+          onDelete={list.deleteEdit}
+          onClose={() => list.edit(null)}
+        />
+      ) : null}
     </View>
   );
 }
