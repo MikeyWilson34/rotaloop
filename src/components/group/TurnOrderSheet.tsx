@@ -7,7 +7,7 @@ import { firstName, moveInOrder, turnOrderCommand, type TurnOrderJob } from '@/l
 import { formatDayShort } from '@/schedule/format';
 import { useTheme } from '@/theme';
 
-import { PersonAvatar } from './PersonAvatar';
+import { SeatAvatar } from './SeatAvatar';
 import type { RunCommand } from './runCommand';
 
 /**
@@ -72,7 +72,7 @@ export function TurnOrderSheet({ job, run, onClose }: { job: TurnOrderJob; run: 
       </View>
       <SettingsList>
         {order.map((p, i) => {
-          const name = firstName(p.name);
+          const name = p.householdNames ? p.name : firstName(p.name);
           const date = job.dates[i];
           return (
             <View
@@ -80,7 +80,7 @@ export function TurnOrderSheet({ job, run, onClose }: { job: TurnOrderJob; run: 
               testID={`turn-order-row-${i}`}
               style={{ flexDirection: 'row', alignItems: 'center', gap: 10, paddingLeft: 16, paddingRight: 4, minHeight: 52 }}>
               <Text style={{ fontFamily: fonts.bold, fontSize: 15, minWidth: 92 }}>{date ? formatDayShort(date) : ''}</Text>
-              <PersonAvatar name={p.name} size={32} />
+              <SeatAvatar name={p.name} householdNames={p.householdNames} size={32} />
               <Text numberOfLines={2} style={{ flex: 1, fontFamily: fonts.bold, fontSize: 15 }}>
                 {name}
               </Text>

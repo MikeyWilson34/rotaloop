@@ -45,6 +45,7 @@ import {
   type HeadcountDate,
 } from '../schedule/headcount';
 import { movedNotice, type HistoryContext, type HistoryRecord } from '../schedule/history';
+import { myHolder, seatHousehold, sharesSeat } from '../schedule/households';
 import { eventView, type EventView, type ScheduleGroup, type SlotView } from '../schedule/views';
 
 /** Home looks this many days ahead (today plus the next 7, like the prototype's `WEEK`). */
@@ -76,8 +77,10 @@ export function isAdminOf(group: ScheduleGroup): boolean {
 }
 
 function qualifiedFor(state: GroupState, memberId: MemberId | null, responsibilityId: string): boolean {
-  if (memberId === null) return false;
-  return state.rotations.find((r) => r.responsibilityId === responsibilityId)?.queue.includes(memberId) ?? false;
+  // In a Job whose turns go to households, the household's place is in the line (ADR 0010).
+  const holder = myHolder(state, memberId, responsibilityId);
+  if (holder === null) return false;
+  return state.rotations.find((r) => r.responsibilityId === responsibilityId)?.queue.includes(holder) ?? false;
 }
 
 function requiresConfirmation(state: GroupState, responsibilityId: string): boolean {
@@ -178,6 +181,8 @@ export type TurnView = {
   needsCover: boolean;
   /** The viewer is covering someone else's turn. */
   covering: boolean;
+  /** The viewer's household's turn: its name ("Mikey & Sarah") and people (avatars), else null. */
+  household?: { name: string; names: string[] } | null;
   /**
    * Set for a date of a headcount job (ticket 09): not a turn (`assignmentId` is empty), but
    * a "Coming?" question with the viewer's answer and the group's counts.
@@ -252,7 +257,17 @@ function turnView(m: Mine, ctx: HomeContext): TurnView {
     relative: relativeDay(event.date, todayOf(ctx)),
     needsCover: isOpenRequest(assignment),
     covering: slot.covering,
+    household: householdOfTurn(m),
   };
+}
+
+/** The household whose turn this is (also while it waits for cover), or null for one person's. */
+function householdOfTurn(m: Mine): TurnView['household'] {
+  const { state } = m.group;
+  const request = m.assignment.coverageRequest;
+  const holder = request && !request.cover ? (request.requestedBy ?? m.assignment.turnOf) : m.assignment.memberId;
+  const household = seatHousehold(state, holder, m.assignment.responsibilityId);
+  return household ? { name: household.name, names: household.members.map((x) => x.name) } : null;
 }
 
 type MyHeadcount = { group: HomeGroup; date: HeadcountDate };
@@ -302,6 +317,7 @@ function awaitingConfirmation(m: Mine, ctx: HomeContext): boolean {
       requiresConfirmation: requiresConfirmation(m.group.state, m.assignment.responsibilityId),
       qualified: qualifiedFor(m.group.state, m.group.myMemberId, m.assignment.responsibilityId),
       me: m.group.myMemberId,
+      myHolder: myHolder(m.group.state, m.group.myMemberId, m.assignment.responsibilityId),
       isAdmin: isAdminOf(m.group),
       settings: m.group.state.settings,
       now: ctx.now,
@@ -317,7 +333,9 @@ function heroView(m: Mine, ctx: HomeContext): HeroView {
   let note: HeroNote | null = null;
   const paid = swapPaid(m.group.state, m.assignment, ctx.viewerTimeZone);
   if (m.slot.covering && m.slot.coveredFor) {
-    note = { tone: 'ok', text: `You're covering for ${firstName(m.slot.coveredFor)}. Thank you!` };
+    const request = m.assignment.coverageRequest;
+    const forHousehold = seatHousehold(m.group.state, request?.requestedBy ?? m.assignment.turnOf, m.assignment.responsibilityId);
+    note = { tone: 'ok', text: `You're covering for ${forHousehold ? forHousehold.name : firstName(m.slot.coveredFor)}. Thank you!` };
   } else if (paid) {
     note = { tone: 'ok', text: swapSentence(paid, `you're taking ${paid.creditor}'s turn.`) };
   }
@@ -505,12 +523,15 @@ export function attentionItems(groups: HomeGroup[], ctx: HomeContext, options: A
       if (isOpenRequest(assignment)) {
         const request = assignment.coverageRequest!;
         const requester = request.requestedBy ?? assignment.turnOf;
-        const iAsked = requester === meId;
+        // A household's request is every member's own (ADR 0010).
+        const iAsked = sharesSeat(group.state, requester, assignment.responsibilityId, meId);
+        const requesterHousehold = seatHousehold(group.state, requester, assignment.responsibilityId);
         const holder = replacementDutyHolder(assignment, event.startsAt, group.state.settings, ctx.now);
         const iHoldDuty = (holder === 'assignedMember' && iAsked) || (holder === 'admins' && admin);
-        const withdraw = options.canWithdraw && iAsked && request.reason === 'declined' ? [A.withdraw] : [];
+        const back = requesterHousehold ? { ...A.withdraw, label: 'We can make it after all' } : A.withdraw;
+        const withdraw = options.canWithdraw && iAsked && request.reason === 'declined' ? [back] : [];
         const requesterMember = group.state.members.find((m) => m.id === requester);
-        const requesterName = firstName(requesterMember?.name ?? 'Someone');
+        const requesterName = requesterHousehold?.name ?? firstName(requesterMember?.name ?? 'Someone');
         if (iHoldDuty) {
           push({
             kind: 'replacementDuty',

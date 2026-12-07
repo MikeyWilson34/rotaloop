@@ -14,6 +14,7 @@ import type { EventSeries, GroupState, HeadcountReply, MemberId, RepeatPattern, 
 import { dateOf, dayNumber, localDate, localTime, seriesEventId, weekdayOf, zonedTimeToInstant } from '../schedule/expandSeries';
 import { dateIn } from '../schedule/format';
 import { answerOf, headcountCounts, headcountText, type HeadcountCounts } from '../schedule/headcount';
+import { seatHousehold, sharesSeat } from '../schedule/households';
 import { eventViews, type ScheduleGroup } from '../schedule/views';
 import { jobPattern, jobTimeText, repeatDays, repeatText, type JobDraft, type JobRepeat } from './groupCreate';
 import { newId, todayIn } from './groupSetup';
@@ -30,10 +31,15 @@ function memberById(state: GroupState, id: MemberId | null) {
   return id === null ? undefined : state.members.find((m) => m.id === id);
 }
 
-/** "you" for the viewer, else the first name ("a former member" when unknown). */
-function who(state: GroupState, id: MemberId | null, me: MemberId | null): string | null {
+/**
+ * "you" for the viewer (or their household, for a Job whose turns go to households), a
+ * household's name, else the first name ("a former member" when unknown).
+ */
+function who(state: GroupState, id: MemberId | null, me: MemberId | null, job?: string): string | null {
   if (id === null) return null;
-  if (id === me) return 'you';
+  if (id === me || (job !== undefined && sharesSeat(state, id, job, me))) return 'you';
+  const household = job !== undefined ? seatHousehold(state, id, job) : null;
+  if (household) return household.name;
   const m = memberById(state, id);
   return m ? firstName(m.name) : 'a former member';
 }
@@ -42,7 +48,17 @@ function who(state: GroupState, id: MemberId | null, me: MemberId | null): strin
 // Coming up
 
 export type TurnPerson =
-  | { kind: 'member'; memberId: MemberId; name: string; label: string; isMe: boolean; isStandIn: boolean }
+  | {
+      kind: 'member';
+      memberId: MemberId;
+      name: string;
+      label: string;
+      /** The viewer's own turn, or their household's. */
+      isMe: boolean;
+      isStandIn: boolean;
+      /** A household's turn: "Mikey & Sarah" is the label, and these names are its avatars. */
+      householdNames?: string[];
+    }
   /** A cover from outside the group: a typed name ("Not in group"). */
   | { kind: 'guest'; name: string; label: string }
   | { kind: 'open' };
@@ -115,13 +131,16 @@ export function comingUp(group: ScheduleGroup, now: string, viewerTimeZone: stri
         if (cover?.kind === 'guest') person = { kind: 'guest', name: cover.guestName, label: firstName(cover.guestName) };
         else if (!needsCover && a.memberId !== null) {
           const m = memberById(state, a.memberId);
+          const household = seatHousehold(state, a.memberId, a.responsibilityId);
+          const isMe = sharesSeat(state, a.memberId, a.responsibilityId, me);
           person = {
             kind: 'member',
             memberId: a.memberId,
             name: m?.name ?? 'Former member',
-            label: a.memberId === me ? 'You' : firstName(m?.name ?? 'Former member'),
-            isMe: a.memberId === me,
-            isStandIn: !!m && m.accountId === null,
+            label: household ? household.name : isMe ? 'You' : firstName(m?.name ?? 'Former member'),
+            isMe,
+            isStandIn: !household && !!m && m.accountId === null,
+            ...(household ? { householdNames: household.members.map((x) => x.name) } : {}),
           };
         }
         const askedBy = request ? (request.requestedBy ?? a.turnOf) : null;
@@ -137,9 +156,9 @@ export function comingUp(group: ScheduleGroup, now: string, viewerTimeZone: stri
           person,
           mine: person.kind === 'member' && person.isMe,
           needsCover,
-          coveringFor: cover && askedBy !== null && askedBy !== holder ? who(state, askedBy, me) : null,
-          swappedWith: makeUp ? who(state, makeUp.creditorId, me) : null,
-          breakFor: rested ? who(state, rested, me) : null,
+          coveringFor: cover && askedBy !== null && askedBy !== holder ? who(state, askedBy, me, a.responsibilityId) : null,
+          swappedWith: makeUp ? who(state, makeUp.creditorId, me, a.responsibilityId) : null,
+          breakFor: rested ? who(state, rested, me, a.responsibilityId) : null,
           standInId: person.kind === 'member' && person.isStandIn ? person.memberId : null,
         });
       }
@@ -455,7 +474,13 @@ function byLocalDate(state: GroupState, timeZone: string, now: Date) {
 // ---------------------------------------------------------------------------
 // Turn order (feedback-2 ticket 02, prototype `currentOrder` and the `turns` sheet)
 
-export type TurnOrderPerson = { memberId: MemberId; name: string; isStandIn: boolean };
+export type TurnOrderPerson = {
+  memberId: MemberId;
+  name: string;
+  isStandIn: boolean;
+  /** A household's place: its people, for the avatars (`name` is the household's). */
+  householdNames?: string[];
+};
 
 export type TurnOrderJob = {
   responsibilityId: string;
@@ -492,8 +517,13 @@ export function turnOrderJobs(state: GroupState, timeZone: string, now: Date): T
         if (owner && inLine.has(owner) && !ids.includes(owner)) ids.push(owner);
       }
       for (const m of state.members) if (inLine.has(m.id) && !ids.includes(m.id)) ids.push(m.id);
+      // A household's place shows its name ("Mikey & Sarah"); the queue keeps the id it is held under.
       const order = ids.map((id) => {
         const m = memberById(state, id);
+        const household = seatHousehold(state, id, r.id);
+        if (household) {
+          return { memberId: id, name: household.name, isStandIn: false, householdNames: household.members.map((x) => x.name) };
+        }
         return { memberId: id, name: m?.name ?? 'Former member', isStandIn: !!m && m.accountId === null };
       });
 
@@ -508,7 +538,14 @@ export function turnOrderJobs(state: GroupState, timeZone: string, now: Date): T
       const next = upcoming[0];
       const guest = next?.coverageRequest?.cover?.kind === 'guest' ? next.coverageRequest.cover.guestName : null;
       const nextMember = next?.memberId ? memberById(state, next.memberId) : undefined;
-      const nextName = guest ? firstName(guest) : nextMember ? firstName(nextMember.name) : null;
+      const nextHousehold = next?.memberId ? seatHousehold(state, next.memberId, r.id) : null;
+      const nextName = guest
+        ? firstName(guest)
+        : nextHousehold
+          ? nextHousehold.name
+          : nextMember
+            ? firstName(nextMember.name)
+            : null;
       return { responsibilityId: r.id, name: r.name, nextName, order, dates };
     });
 }

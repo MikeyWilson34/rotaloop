@@ -21,6 +21,7 @@ import {
   type EventSeriesRow,
   type GroupRow,
   type HeadcountAnswerRow,
+  type HouseholdRow,
   type MemberRow,
   type ResponsibilityRow,
 } from '../db/groupRows';
@@ -45,7 +46,9 @@ export type MySchedule = {
 
 const GROUP_COLUMNS =
   'id, name, time_zone, coverage_policy, time_off_handling, allow_doubling, replacement_duty, replacement_deadline_ms, primary_responsibility_id, rotated_through, id_sequence';
-const MEMBER_COLUMNS = 'group_id, id, position, display_name, is_admin, account_id, left_at';
+/** Every column, so `household_id` (20261127000000_households.sql) comes along once it exists. */
+const MEMBER_COLUMNS = '*';
+const HOUSEHOLD_COLUMNS = 'group_id, id, name, created_at';
 /**
  * Every column, so `kind` (20261124000000_headcount_jobs.sql) comes along once it exists
  * without breaking the query against a database that doesn't have it yet.
@@ -71,6 +74,11 @@ function byGroup<T extends { group_id: string }>(rows: T[]): Map<string, T[]> {
   return out;
 }
 
+/** PostgREST's "no such table" (the households migration hasn't run yet). */
+function missingTable(error: { code?: string }): boolean {
+  return error.code === 'PGRST205' || error.code === '42P01';
+}
+
 /** Events load from the first day of the viewer's current month (the month view shows it all). */
 export function scheduleWindowStart(now: Date, viewerTimeZone: string): string {
   const today = dateIn(now.toISOString(), viewerTimeZone);
@@ -93,7 +101,7 @@ export async function fetchMySchedule(userId: string, now: Date = new Date()): P
   if (mine.length === 0) return { groups: [], viewerTimeZone };
   const ids = mine.map((m) => m.group.id);
 
-  const [members, responsibilities, series, events] = await Promise.all([
+  const [members, responsibilities, series, events, households] = await Promise.all([
     supabase.from('members').select(MEMBER_COLUMNS).in('group_id', ids),
     supabase.from('responsibilities').select(RESPONSIBILITY_COLUMNS).in('group_id', ids),
     supabase.from('event_series').select(SERIES_COLUMNS).in('group_id', ids),
@@ -104,9 +112,13 @@ export async function fetchMySchedule(userId: string, now: Date = new Date()): P
       .gte('starts_at', scheduleWindowStart(now, viewerTimeZone))
       .order('starts_at')
       .limit(2000),
+    supabase.from('households').select(HOUSEHOLD_COLUMNS).in('group_id', ids).order('created_at').order('id'),
   ]);
   for (const result of [members, responsibilities, series, events]) if (result.error) throw result.error;
 
+  // Households (ADR 0010): a database from before the migration has no such table, which reads as none.
+  if (households.error && !missingTable(households.error)) throw households.error;
+  const householdsBy = byGroup((households.error ? [] : (households.data ?? [])) as unknown as WithGroup<HouseholdRow>[]);
   const membersBy = byGroup((members.data ?? []) as unknown as WithGroup<MemberRow>[]);
   const responsibilityRows = (responsibilities.data ?? []) as unknown as WithGroup<ResponsibilityRow>[];
   const responsibilitiesBy = byGroup(responsibilityRows);
@@ -127,6 +139,7 @@ export async function fetchMySchedule(userId: string, now: Date = new Date()): P
     const state = stateFromRows({
       group,
       members: membersBy.get(group.id) ?? [],
+      households: householdsBy.get(group.id) ?? [],
       responsibilities: responsibilitiesBy.get(group.id) ?? [],
       rotations: [],
       event_series: seriesBy.get(group.id) ?? [],
@@ -171,7 +184,7 @@ export function useMySchedule(): Loadable<MySchedule> {
   useGroupsRealtime(
     userId ? 'my-schedule' : null,
     groupIds,
-    ['events', 'assignments'],
+    ['events', 'assignments', 'households'],
     result.reload,
     userId ? { table: 'members', filter: `account_id=eq.${userId}` } : undefined,
   );

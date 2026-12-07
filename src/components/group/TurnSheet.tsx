@@ -22,9 +22,10 @@ import { firstName, type TurnRow } from '@/lib/groupPage';
 import { deviceTimeZone } from '@/lib/groupViews';
 import type { GroupDetails } from '@/lib/groups';
 import { dateIn, formatDayShort, formatTimeIn } from '@/schedule/format';
+import { myHolder, seatHousehold, sharesSeat } from '@/schedule/households';
 import { useTheme } from '@/theme';
 
-import { PersonAvatar } from './PersonAvatar';
+import { SeatAvatar } from './SeatAvatar';
 import type { RunCommand } from './runCommand';
 
 /**
@@ -84,7 +85,10 @@ export function TurnSheet({
   const time = formatTimeIn(row.startsAt, viewerTimeZone);
   const meta = `${group.name} · ${date} · ${time}`;
   const assignment = group.state.assignments.find((a) => a.id === row.assignmentId);
-  const askedByMe = row.needsCover && !!myMemberId && assignment?.coverageRequest?.requestedBy === myMemberId;
+  // You asked, or someone in your household did for its turn ("We can make it after all").
+  const askedBy = assignment?.coverageRequest?.requestedBy ?? null;
+  const askedByMe = row.needsCover && !!assignment && sharesSeat(group.state, askedBy, assignment.responsibilityId, myMemberId);
+  const askedForUs = askedByMe && !!assignment && seatHousehold(group.state, askedBy, assignment.responsibilityId) !== null;
   const person = row.person;
   // Whose "can't make it" this is: yours, or a stand-in's (anyone can say it for them).
   const forName = row.mine ? null : row.standInId && person.kind === 'member' ? firstName(person.name) : undefined;
@@ -100,7 +104,11 @@ export function TurnSheet({
       }
     : null;
   const busyDay = !!assignment && !!myMemberId && busyThatDay(group.state, assignment, myMemberId, group.timeZone);
-  const canCover = !!myMemberId && !!assignment && isQualified(group.state, myMemberId, assignment.responsibilityId) && !busyDay;
+  const canCover =
+    !!myMemberId &&
+    !!assignment &&
+    isQualified(group.state, myHolder(group.state, myMemberId, assignment.responsibilityId) ?? myMemberId, assignment.responsibilityId) &&
+    !busyDay;
 
   /** Sends a command; on success closes and shows `done` (nothing for "Ask the group"). */
   async function send(command: Parameters<RunCommand>[0], action: Parameters<RunCommand>[1], done: string | null) {
@@ -182,7 +190,7 @@ export function TurnSheet({
   if (row.needsCover && askedByMe) {
     action = (
       <Button
-        label="I can make it after all"
+        label={askedForUs ? 'We can make it after all' : 'I can make it after all'}
         size="lg"
         variant="secondary"
         loading={busy}
@@ -246,9 +254,11 @@ export function TurnSheet({
   const name = row.needsCover
     ? 'Nobody yet'
     : person.kind === 'member'
-      ? person.isMe
-        ? 'You'
-        : person.name
+      ? person.householdNames
+        ? `${person.label}${person.isMe ? ' (you)' : ''}`
+        : person.isMe
+          ? 'You'
+          : person.name
       : person.kind === 'guest'
         ? person.name
         : 'Nobody yet';
@@ -293,7 +303,11 @@ export function TurnSheet({
             </Text>
           </View>
         ) : (
-          <PersonAvatar name={person.name} dashed={person.kind === 'guest' || person.isStandIn} />
+          <SeatAvatar
+            name={person.name}
+            householdNames={person.kind === 'member' ? person.householdNames : null}
+            dashed={person.kind === 'guest' || person.isStandIn}
+          />
         )}
         <View style={{ flex: 1 }}>
           <Text style={{ fontFamily: fonts.bold }}>{name}</Text>
