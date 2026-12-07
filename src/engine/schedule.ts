@@ -1,3 +1,4 @@
+import { sharers, turnHolder } from './households';
 import { membersAhead, membersInLine, spendTurns } from './rotation';
 import {
   findEvent,
@@ -113,8 +114,14 @@ function coveredBefore(state: GroupState, turn: MakeUpTurn, event: Event): boole
   return !coveredEvent || compareEvents(coveredEvent, event) < 0;
 }
 
+/**
+ * Whether the holder of a seat is on Time Off for it. A Household (a Job whose turns go to
+ * Households) is off only when every one of its Members is (ADR 0010).
+ */
 function isOnTimeOff(state: GroupState, memberId: MemberId, event: Event, responsibilityId: ResponsibilityId) {
-  return state.timeOff.some((t) => t.memberId === memberId && timeOffCovers(t, event, responsibilityId));
+  return sharers(state, memberId, responsibilityId).every((person) =>
+    state.timeOff.some((t) => t.memberId === person && timeOffCovers(t, event, responsibilityId)),
+  );
 }
 
 /** A seat the schedule wants, before it is matched to an existing Assignment. */
@@ -167,13 +174,13 @@ export function planSchedule(state: GroupState): PlannedSeat[] {
   for (const event of future) {
     const day = localDay(event, zone);
     if (!days.has(day)) days.set(day, new DaySeats());
-    (days.get(day) as DaySeats).addPins(event.id, keptPins.get(event.id) ?? []);
+    (days.get(day) as DaySeats).addPins(state, event.id, keptPins.get(event.id) ?? []);
   }
 
   future.forEach((event, index) => {
     const needed = seatsNeeded(state, event);
     const pins = keptPins.get(event.id) ?? [];
-    const atEvent = new EventSeats(event.id, days.get(localDay(event, zone)) as DaySeats, pins);
+    const atEvent = new EventSeats(state, event.id, days.get(localDay(event, zone)) as DaySeats, pins);
     for (const responsibility of needed) {
       const rotation = rotations.get(responsibility.id) as Rotation;
       const ownPins = pins.filter((p) => p.responsibilityId === responsibility.id);
@@ -217,7 +224,10 @@ function previousServers(state: GroupState, now: number): Map<ResponsibilityId, 
   for (const event of past) {
     const seats = state.assignments.filter((a) => a.eventId === event.id);
     for (const responsibilityId of new Set(seats.map((a) => a.responsibilityId))) {
-      result.set(responsibilityId, samePeople(state, servers(seats.filter((a) => a.responsibilityId === responsibilityId))));
+      const people = samePeople(state, servers(seats.filter((a) => a.responsibilityId === responsibilityId)));
+      // A Household rests as a whole: its turns are held under its lead (ADR 0010).
+      for (const m of [...people]) people.add(turnHolder(state, m, responsibilityId));
+      result.set(responsibilityId, people);
     }
   }
   return result;
@@ -289,17 +299,25 @@ export function servesSeat(a: Assignment | PlannedSeat): boolean {
   return a.memberId !== null && (a.coverageRequest === null || a.coverageRequest.cover !== null);
 }
 
-/** Who already sits where on one calendar day, across Events and Responsibilities. */
+/**
+ * Who already sits where on one calendar day, across Events and Responsibilities. A seat held
+ * for a Household counts for each of its Members (ADR 0010).
+ */
 class DaySeats {
   private seats = new Map<MemberId, { eventId: string; responsibilityId: ResponsibilityId }[]>();
 
   /** Pins are known up front, so a Cover at a later Event that day already counts. */
-  addPins(eventId: string, pins: Assignment[]) {
-    for (const pin of pins) if (servesSeat(pin)) this.add(pin.memberId as MemberId, eventId, pin.responsibilityId);
+  addPins(state: GroupState, eventId: string, pins: Assignment[]) {
+    for (const pin of pins) {
+      if (!servesSeat(pin)) continue;
+      this.add(sharers(state, pin.memberId as MemberId, pin.responsibilityId), eventId, pin.responsibilityId);
+    }
   }
 
-  add(memberId: MemberId, eventId: string, responsibilityId: ResponsibilityId) {
-    this.seats.set(memberId, [...(this.seats.get(memberId) ?? []), { eventId, responsibilityId }]);
+  add(people: MemberId[], eventId: string, responsibilityId: ResponsibilityId) {
+    for (const memberId of people) {
+      this.seats.set(memberId, [...(this.seats.get(memberId) ?? []), { eventId, responsibilityId }]);
+    }
   }
 
   held(memberId: MemberId) {
@@ -313,26 +331,33 @@ class EventSeats {
   readonly declined = new Set<MemberId>();
 
   constructor(
+    private readonly state: GroupState,
     private readonly eventId: string,
     private readonly day: DaySeats,
     pins: Assignment[],
   ) {
-    for (const pin of pins) if (pin.coverageRequest?.requestedBy) this.declined.add(pin.coverageRequest.requestedBy);
+    for (const pin of pins) {
+      const asker = pin.coverageRequest?.requestedBy;
+      // A Household that can't make it: none of its Members is put back on this Event.
+      if (asker) for (const m of sharers(state, asker, pin.responsibilityId)) this.declined.add(m);
+    }
   }
 
   add(memberId: MemberId, responsibilityId: ResponsibilityId) {
-    this.day.add(memberId, this.eventId, responsibilityId);
+    this.day.add(sharers(this.state, memberId, responsibilityId), this.eventId, responsibilityId);
   }
 
   /**
    * No double booking: a Member with a seat anywhere that day is taken, unless the
    * Group allows doubling (then only a second seat of the same Responsibility at the
-   * same Event is ruled out).
+   * same Event is ruled out). A Household is taken only when every one of its Members is.
    */
   blocks(memberId: MemberId, responsibilityId: ResponsibilityId, allowDoubling: boolean): boolean {
-    const held = this.day.held(memberId);
-    if (held.length === 0) return false;
-    return !allowDoubling || held.some((s) => s.eventId === this.eventId && s.responsibilityId === responsibilityId);
+    return sharers(this.state, memberId, responsibilityId).every((person) => {
+      const held = this.day.held(person);
+      if (held.length === 0) return false;
+      return !allowDoubling || held.some((s) => s.eventId === this.eventId && s.responsibilityId === responsibilityId);
+    });
   }
 }
 

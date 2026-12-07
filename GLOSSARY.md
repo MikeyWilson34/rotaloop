@@ -16,6 +16,14 @@ _Avoid_: Volunteer, user, Admin, Qualified Member
 A Member who isn't on the app, added by name by anyone in the Group. They take Turns like anyone else, any Member can answer for them, and they can claim their place later through their own invite link or by picking their name ("Are you one of these?") when they join with the Group's link. If they joined as someone new anyway, any Member can say "This is someone in the group" to give the Stand-in's Turns to them.
 _Avoid_: Placeholder, guest, offline member
 
+**Household**:
+Members of a Group who take Turns together, like a couple or a family. Belongs to one Group only, and needs at least two people: someone left on their own takes turns on their own again. Its name is its people's first names ("Mikey & Sarah", "Mikey, Sarah & Ben") unless someone renames it ("The Wilsons"). Someone not in a Household takes turns on their own; the app never calls them a household. Made from the Members list: "Make a household" or "Same household as…"; left with "Not in this household" (ADR 0010).
+_Avoid_: Family, team, unit, couple, household of one
+
+**Turns go to**:
+A Job's setting: **Each household** (a Household shares one Turn, and everyone in it sees it as theirs) or **Each person**. Hidden while the Group has no Households.
+_Avoid_: Rotation mode, assignment type
+
 **Job**:
 Something the Group needs doing on a repeating schedule, read as a sentence: Greeter, every Sunday, 10:00am. A Job either takes turns or is a Headcount job.
 _Avoid_: Responsibility, Event Series, role, duty, task
@@ -53,7 +61,7 @@ A Turn whose Member can't make it and that nobody has covered yet.
 _Avoid_: Open shift, Coverage Request
 
 **Dates off**:
-Dates when a Member can't take Turns (mine), or when the whole Group needs nobody (the Group's). Turns route around them: the next person in line takes the date and the absent Member keeps their place.
+Dates when a Member can't take Turns (mine), or when the whole Group needs nobody (the Group's). Turns route around them: the next person in line takes the date and the absent Member keeps their place. A Household is off only when everyone in it is.
 _Avoid_: Time Off, Skip Date, blackout, unavailability
 
 ## Engine words (code only)
@@ -83,6 +91,9 @@ The record that one Member owes another a Turn after a Cover.
 
 **Merge** ("This is someone in the group"):
 Handing a Stand-in's future Turns, Covers, Swaps and Dates off to the real Member they turned out to be, after which the Stand-in leaves (`mergeStandIn`, ADR 0008).
+
+**Household lead** (no UI word):
+The Household's first active Member in the Group's order. In a Job whose Turns go to each household, the Household's place, Turns, Covers and Swaps are stored under the lead and shared by everyone in it (`turnHolder`, `sharers`; ADR 0010). The app always shows the Household's name.
 
 **Guest Cover** (Outside cover), **Placeholder Member** (Stand-in), **Time Off** and **Skip Date** (Dates off: mine and the Group's).
 

@@ -301,6 +301,35 @@ export type Database = {
           },
         ]
       }
+      households: {
+        Row: {
+          created_at: string
+          group_id: string
+          id: string
+          name: string | null
+        }
+        Insert: {
+          created_at?: string
+          group_id: string
+          id?: string
+          name?: string | null
+        }
+        Update: {
+          created_at?: string
+          group_id?: string
+          id?: string
+          name?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "households_group_id_fkey"
+            columns: ["group_id"]
+            isOneToOne: false
+            referencedRelation: "groups"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       headcount_answers: {
         Row: {
           answer: Database["public"]["Enums"]["headcount_reply"]
@@ -482,6 +511,7 @@ export type Database = {
           created_at: string
           display_name: string
           group_id: string
+          household_id: string | null
           id: string
           is_admin: boolean
           left_at: string | null
@@ -492,6 +522,7 @@ export type Database = {
           created_at?: string
           display_name: string
           group_id: string
+          household_id?: string | null
           id: string
           is_admin?: boolean
           left_at?: string | null
@@ -502,12 +533,27 @@ export type Database = {
           created_at?: string
           display_name?: string
           group_id?: string
+          household_id?: string | null
           id?: string
           is_admin?: boolean
           left_at?: string | null
           position?: number
         }
         Relationships: [
+          {
+            foreignKeyName: "members_household_id_fkey"
+            columns: ["household_id"]
+            isOneToOne: false
+            referencedRelation: "households"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "members_household_same_group"
+            columns: ["group_id", "household_id"]
+            isOneToOne: false
+            referencedRelation: "households"
+            referencedColumns: ["group_id", "id"]
+          },
           {
             foreignKeyName: "members_group_id_fkey"
             columns: ["group_id"]
@@ -667,6 +713,7 @@ export type Database = {
           position: number
           removed_at: string | null
           requires_confirmation: boolean
+          turns_go_to: Database["public"]["Enums"]["turns_go_to"]
         }
         Insert: {
           group_id: string
@@ -677,6 +724,7 @@ export type Database = {
           position: number
           removed_at?: string | null
           requires_confirmation: boolean
+          turns_go_to?: Database["public"]["Enums"]["turns_go_to"]
         }
         Update: {
           group_id?: string
@@ -687,6 +735,7 @@ export type Database = {
           position?: number
           removed_at?: string | null
           requires_confirmation?: boolean
+          turns_go_to?: Database["public"]["Enums"]["turns_go_to"]
         }
         Relationships: [
           {
@@ -923,8 +972,10 @@ export type Database = {
         | "coverWithdrawn"
         | "responsibilityRemoved"
         | "lapsed"
+        | "householdChanged"
       headcount_reply: "yes" | "no"
       job_kind: "turns" | "headcount"
+      turns_go_to: "person" | "household"
       make_up_turn_status: "outstanding" | "paid" | "settled" | "cancelled"
       notification_kind:
         | "coverageRequest"
@@ -1088,9 +1139,11 @@ export const Constants = {
         "coverWithdrawn",
         "responsibilityRemoved",
         "lapsed",
+        "householdChanged",
       ],
       headcount_reply: ["yes", "no"],
       job_kind: ["turns", "headcount"],
+      turns_go_to: ["person", "household"],
       make_up_turn_status: ["outstanding", "paid", "settled", "cancelled"],
       notification_kind: [
         "coverageRequest",

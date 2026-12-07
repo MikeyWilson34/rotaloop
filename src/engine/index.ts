@@ -20,13 +20,18 @@
  *   active Admin can't step down, leave or be removed (`lastAdmin`).
  * - `assignmentStatus`, `isUnconfirmed`, `replacementDutyHolder` are status helpers.
  * - `workload(state, responsibilityId, now)` gives served / covered / upcoming counts.
+ * - Households (docs/adr/0010-households.md): `turnsByHousehold`, `householdOf`,
+ *   `householdMembers`, `householdLead`, and `turnHolder` / `sharers`, which map a Member to
+ *   the id their turns of a Job are held under and a seat's holder back to everyone who shares it.
  *
  * ## Data model (`GroupState`, all plain JSON)
  *
  * - `settings`: Coverage Policy, Time Off handling, doubling, Replacement Duty and
  *   its "find a replacement by" deadline.
  * - `members`: Members, Admins (`isAdmin`), Placeholder Members (`accountId: null`)
- *   and former Members (`leftAt`). Members are never deleted.
+ *   and former Members (`leftAt`). Members are never deleted. `householdId` is their Household.
+ * - `households`: Members who take turns together (at least two each). A Job whose
+ *   `turnsGoTo` is `household` gives each Household one Rotation place, held under its lead.
  * - `responsibilities`: headcount and whether confirmation is required. Their order
  *   is the fill order at each Event. A removed Responsibility stays (`removedAt`) for
  *   past Events' history; no Event needs it after that.
@@ -64,7 +69,15 @@
  * Assignment whose Member or Event changes asks for confirmation again.
  */
 
-export { applyCommand } from './commands';
+export { applyCommand, MAX_HOUSEHOLD_NAME } from './commands';
+export {
+  householdLead,
+  householdMembers,
+  householdOf,
+  sharers,
+  turnHolder,
+  turnsByHousehold,
+} from './households';
 export { createGroupState, DEFAULT_GROUP_SETTINGS, type NewGroup } from './state';
 export {
   assignmentStatus,

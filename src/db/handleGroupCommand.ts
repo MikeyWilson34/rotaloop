@@ -54,7 +54,7 @@ export interface HandlerContext {
   /** The authenticated caller (auth.users.id). */
   accountId: string;
   now(): Instant;
-  /** A fresh UUID (used for Group and Member ids). */
+  /** A fresh UUID (used for Group, Member and Household ids). */
   newId(): string;
   /** Attempts before giving up with `conflict`. Default 4. */
   maxAttempts?: number;
@@ -185,6 +185,9 @@ function toEngineCommand(command: ClientCommand, context: HandlerContext, state:
         member: { id: context.newId(), name: command.member.name, accountId: null },
         qualifiedFor: command.qualifiedFor ?? everyJob(state),
       };
+    case 'makeHousehold':
+      // The server picks the Household's id (a uuid column, unique across Groups).
+      return { ...command, householdId: context.newId() };
     case 'addEventSeries':
       // A new series with a repeat pattern gets its Events up to the horizon in the same
       // command, so they are added and filled in one engine run (one history entry).
