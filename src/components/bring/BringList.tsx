@@ -58,7 +58,7 @@ export function WhoChips({ chips, value, onChange }: { chips: BringChip[]; value
       showsHorizontalScrollIndicator={false}
       keyboardShouldPersistTaps="always"
       accessibilityRole="radiogroup"
-      accessibilityLabel="Who brings it?"
+      accessibilityLabel="Who's bringing it?"
       contentContainerStyle={{ gap: space.sm, paddingVertical: 4 }}>
       {chips.map((chip) => {
         const on = chip.key === selected;
@@ -210,7 +210,7 @@ export function BringListSection({
     <View style={{ gap: space.sm, marginTop: space.sm }}>
       <View style={{ gap: 2 }}>
         <Text accessibilityRole="header" style={{ fontFamily: fonts.extrabold, fontSize: 17, lineHeight: 24 }}>
-          Bring list
+          Contributions
         </Text>
         {view.handingOut ? (
           <Text variant="subhead" color="textSecondary">
@@ -250,7 +250,7 @@ export function BringListSection({
           </Pressable>
         ) : (
           <Text variant="subhead" color="textSecondary">
-            Nothing on the list yet.
+            Nothing asked for yet.
           </Text>
         )
       ) : (
@@ -283,8 +283,8 @@ export function BringListSection({
               enterKeyHint="enter"
               autoComplete="off"
               autoCapitalize="sentences"
-              accessibilityLabel="New item"
-              placeholder={view.items.length ? 'Add another item' : 'Add an item, e.g. Salad'}
+              accessibilityLabel="Something to bring"
+              placeholder={view.items.length ? 'Add something else' : 'Add something to bring, e.g. Salad'}
               placeholderTextColor={colors.textTertiary}
               allowFontScaling
               style={[
@@ -304,7 +304,7 @@ export function BringListSection({
             />
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel="Add item"
+              accessibilityLabel="Add it"
               onPointerDown={(e) => e.preventDefault?.()}
               onPress={() => void add()}
               disabled={busy}
@@ -343,7 +343,7 @@ export function BringListSection({
           onPress={() => setAdding(true)}
           style={({ pressed }) => ({ flexDirection: 'row', alignItems: 'center', gap: 6, minHeight: 48, alignSelf: 'flex-start', opacity: pressed ? 0.6 : 1 })}>
           <Plus size={18} color={colors.primary} strokeWidth={2} />
-          <Text style={{ fontFamily: fonts.extrabold, fontSize: 15, color: colors.primary }}>Add an item</Text>
+          <Text style={{ fontFamily: fonts.extrabold, fontSize: 15, color: colors.primary }}>Add something to bring</Text>
         </Pressable>
       )}
       {error ? <Notice>{error}</Notice> : null}
@@ -377,7 +377,7 @@ export function EditItemSheet({
       visible
       busy={busy}
       onClose={onClose}
-      title="Edit item"
+      title="Edit contribution"
       footer={
         <>
           <Button label="Save" size="lg" loading={busy} disabled={!text.trim()} onPress={() => onSave(text, to)} />
@@ -405,7 +405,7 @@ export function EditItemSheet({
         ]}
       />
       <View style={{ gap: space.sm, marginTop: space.xs }}>
-        <FieldLabel>Who brings it?</FieldLabel>
+        <FieldLabel>{"Who's bringing it?"}</FieldLabel>
         <WhoChips chips={chips} value={to} onChange={setTo} />
       </View>
       <Pressable

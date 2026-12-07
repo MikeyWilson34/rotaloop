@@ -35,7 +35,7 @@ export function skipDateText(skip: SkipDateView): string {
   const parts = ['No one needed.'];
   if (reason) parts.push(`${reason}.`);
   if (skip.markedBy) parts.push(`Marked by ${skip.markedBy}.`);
-  parts.push('Turns move forward one Event.');
+  parts.push('Turns move forward one date.');
   return parts.join(' ');
 }
 

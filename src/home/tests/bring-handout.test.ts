@@ -1,4 +1,4 @@
-/** Home's "Hand out the bring list" card (family dinner ticket 05). */
+/** Home's "Ask for contributions" card (family dinner ticket 05). */
 import { describe, expect, it } from 'vitest';
 
 import type { BringData, BringItem } from '../../db/bringList';
@@ -35,15 +35,15 @@ function home(me: string, bring?: BringData): HomeGroup {
 const handOut = (me: string, bring?: BringData, c = ctx()) =>
   homeWeek([home(me, bring)], c).needsYou.filter((i) => i.kind === 'bringList');
 
-describe('"Hand out the bring list"', () => {
+describe('"Ask for contributions"', () => {
   it('shows for the host while the list is empty, and opens the date to hand it out', () => {
     expect(handOut('ana', data())).toEqual([
       expect.objectContaining({
-        title: 'Hand out the bring list',
+        title: 'Ask for contributions',
         sub: "You're hosting Sound · Sun, Nov 22",
         tone: 'warn',
         icon: 'list',
-        actions: [{ kind: 'handOut', label: 'Hand out', variant: 'secondary' }],
+        actions: [{ kind: 'handOut', label: 'Ask now', variant: 'secondary' }],
         assignmentId: buildGroup().state.assignments.find((a) => a.eventId === NOV22 && a.responsibilityId === 'sound')!.id,
       }),
     ]);

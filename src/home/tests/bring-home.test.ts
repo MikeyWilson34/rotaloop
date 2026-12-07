@@ -44,7 +44,7 @@ const LIST = () => bring([item('Salad', { toMemberId: 'ben' }), item('Ice')]);
 describe('Home with a Bring list', () => {
   it('the host’s big card says "You\'re hosting" with the list so far', () => {
     const week = homeWeek([home(buildGroup(), 'ana', LIST())], ctx);
-    expect(week.hero).toMatchObject({ responsibilityName: 'Sound', hosting: true, bringSummary: '2 on the bring list · 1 open' });
+    expect(week.hero).toMatchObject({ responsibilityName: 'Sound', hosting: true, bringSummary: '2 contributions · 1 still needed' });
     expect(week.bringLines).toEqual([]);
   });
 
@@ -97,7 +97,7 @@ describe('the date’s Bring list section', () => {
   it('for the others: "+ Add an item", "I\'ll bring it" and "Can\'t bring it"', () => {
     const built = buildGroup();
     const view = bringSectionView(built.state, LIST(), NOV22, 'sound', 'ben')!;
-    expect(view).toMatchObject({ amHost: false, addOpen: false, handingOut: 'Ana is handing these out.' });
+    expect(view).toMatchObject({ amHost: false, addOpen: false, handingOut: 'Ana is hosting and asking for these.' });
     expect(view.items.map((i) => [i.who, i.action])).toEqual([
       ['You', 'giveBack'],
       ['Anyone', 'claim'],

@@ -37,7 +37,7 @@ export type BringChip = { key: string; label: string; to: BringTo };
 export type BringSectionView = {
   /** The viewer is one of the hosts. */
   amHost: boolean;
-  /** "Mikey & Sarah are handing these out.", for everyone but the hosts (null without hosts). */
+  /** "Mikey & Sarah are hosting and asking for these.", for everyone but the hosts (null without hosts). */
   handingOut: string | null;
   items: BringItemView[];
   /** "Start from last time": the earlier list's texts, when this one is empty. */
@@ -90,7 +90,7 @@ export function bringSectionView(
   const last = list.length === 0 ? lastTimeItems(state, data.items, eventId, responsibilityId) : null;
   return {
     amHost,
-    handingOut: hosts.length && !amHost ? `${joinNames(hosts.map((h) => h.shortName))} ${plural ? 'are' : 'is'} handing these out.` : null,
+    handingOut: hosts.length && !amHost ? `${joinNames(hosts.map((h) => h.shortName))} ${plural ? 'are' : 'is'} hosting and asking for these.` : null,
     items,
     lastTime: last && last.length ? last.map((i) => i.text) : null,
     addOpen: amHost || hosts.length === 0,

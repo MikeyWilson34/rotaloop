@@ -206,4 +206,15 @@ describe('Activity lines for households', () => {
     expect(line(built)).toBe('Cal takes turns on their own now.');
     expect(line(built, 'cal')).toBe('You take turns on your own now.');
   });
+  it('uses first names, split at spaces (not at the letter s)', () => {
+    const built = withHousehold();
+    const state = {
+      ...built.state,
+      members: built.state.members.map((m) =>
+        m.id === 'ben' ? { ...m, name: 'Chris Wilson' } : m.id === 'cal' ? { ...m, name: 'Jess Smith' } : m,
+      ),
+    };
+    const made = built.history.find((e) => e.cause.type === 'makeHousehold')!;
+    expect(describeHistoryEntry(made, { state, myMemberId: 'ana', timeZone: ZONE }).text).toMatch(/made Chris & Jess a household\.$/);
+  });
 });

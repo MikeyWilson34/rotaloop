@@ -27,6 +27,15 @@ const BANNED: { word: string; pattern: RegExp }[] = [
   { word: 'Coverage Policy', pattern: /\bcoverage policy\b/i },
   { word: 'Make-up Turn', pattern: /\bmake-?up turns?\b/i },
   { word: 'Skip Date', pattern: /\bskip dates?\b/i },
+  // Turn and Date in the UI (GLOSSARY.md). Capitalised only: the engine-word style ("an
+  // Assignment", "this Event"); lower-case "event" is plain English.
+  { word: 'Assignment', pattern: /\bAssignments?\b/ },
+  { word: 'Event', pattern: /\bEvents?\b/ },
+  { word: 'Coverage Request', pattern: /\bcoverage requests?\b/i },
+  { word: 'Placeholder Member', pattern: /\bplaceholder members?\b/i },
+  { word: 'Time Off', pattern: /\bTime Off\b/ },
+  // "Contributions" on screen (GLOSSARY.md); "bring list" stays in code names (bringList).
+  { word: 'Bring list', pattern: /\bbring lists?\b/i },
   // No Admins in the app for now (docs/adr/0006-members-only.md).
   { word: 'Admin', pattern: /\badmins?\b/i },
 ];

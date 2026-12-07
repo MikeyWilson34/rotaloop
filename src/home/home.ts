@@ -493,7 +493,7 @@ const A = {
   decline: { kind: 'decline', label: "Can't make it", variant: 'secondary' },
   viewRequest: { kind: 'viewRequest', label: 'View request', variant: 'secondary' },
   withdraw: { kind: 'withdraw', label: 'I can make it after all', variant: 'quiet' },
-  handOut: { kind: 'handOut', label: 'Hand out', variant: 'secondary' },
+  handOut: { kind: 'handOut', label: 'Ask now', variant: 'secondary' },
 } as const satisfies Record<string, AttentionAction>;
 
 export type AttentionOptions = {
@@ -656,7 +656,7 @@ export function bringAttentionItems(groups: HomeGroup[], ctx: HomeContext): Atte
           kind: 'bringList',
           tone: 'warn',
           icon: 'list',
-          title: 'Hand out the bring list',
+          title: 'Ask for contributions',
           sub: `You're hosting ${job.name} · ${formatDayShort(date)}`,
           groupId: group.id,
           groupName: group.name,

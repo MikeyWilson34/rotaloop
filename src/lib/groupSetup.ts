@@ -82,7 +82,7 @@ export function responsibilityViews(state: GroupState): ResponsibilityView[] {
     const qualifiedCount = queueOf(state, r.id).length;
     const parts = [
       plural(qualifiedCount, 'member'),
-      `${r.headcount} per Event`,
+      `${r.headcount} per date`,
       r.requiresConfirmation ? 'Needs confirmation' : 'No confirmation',
     ];
     return {
@@ -137,7 +137,7 @@ export function validateResponsibilityForm(
   }
   const headcount = Number(form.headcount.trim());
   if (!/^\d+$/.test(form.headcount.trim()) || headcount < 1 || headcount > HEADCOUNT_MAX) {
-    errors.headcount = `Enter how many people each Event needs, from 1 to ${HEADCOUNT_MAX}.`;
+    errors.headcount = `Enter how many people each date needs, from 1 to ${HEADCOUNT_MAX}.`;
   }
   if (Object.keys(errors).length > 0) return { ok: false, errors };
   return { ok: true, value: { name, headcount, requiresConfirmation: form.requiresConfirmation } };
@@ -502,14 +502,14 @@ export const TIME_OFF_CHOICES: readonly Choice<TimeOffHandling>[] = [
   {
     value: 'routeAround',
     label: 'Route around',
-    description: 'The next person in line takes the Event; the absent Member keeps their place at the front.',
+    description: 'The next person in line takes the date; the person who is off keeps their place at the front.',
   },
-  { value: 'askVolunteer', label: 'Ask for a volunteer', description: 'The Assignment becomes a Coverage Request.' },
+  { value: 'askVolunteer', label: 'Ask for a volunteer', description: 'The turn needs cover, and the group is asked.' },
 ];
 
 export const DOUBLING_COPY = {
-  label: 'Allow the same person twice at one Event',
-  off: 'Off: one Assignment per person per Event',
+  label: 'Allow the same person twice on one date',
+  off: 'Off: one turn per person per date',
   on: 'On: one person can have two jobs on the same date',
 };
 
@@ -592,7 +592,7 @@ export function setupChecklist(state: GroupState): { show: boolean; items: Check
       },
       {
         key: 'series',
-        label: 'Set when Events happen',
+        label: 'Set when the dates are',
         description: 'For example, every Sunday at 9:00 AM.',
         done: hasSeries,
       },

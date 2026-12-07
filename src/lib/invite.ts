@@ -68,7 +68,7 @@ export const NOT_AN_INVITE = "That doesn't look like an invite link. Paste the w
  * with the other, ignoring case), the rest in join order. Nothing is ever picked for them.
  */
 export function standInsByMatch<T extends { name: string }>(standIns: readonly T[], myName: string): T[] {
-  const norm = (s: string) => s.trim().toLowerCase().replace(/s+/g, ' ');
+  const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, ' ');
   const first = (s: string) => norm(s).split(' ')[0] ?? '';
   const me = norm(myName);
   const rank = (name: string): number => {

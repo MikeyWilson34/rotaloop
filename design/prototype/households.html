@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Households and Bring lists · Prototype</title>
-<meta name="description" content="Clickable prototype: households that share a turn, and the bring list hosts hand out.">
+<title>Households and Contributions · Prototype</title>
+<meta name="description" content="Clickable prototype: households that share a turn, and the contributions hosts ask for.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Nunito+Sans:opsz,wght@6..12,400..800&display=swap" rel="stylesheet">
@@ -425,7 +425,7 @@ details.more .btn+.btn{margin-top:8px}
         <button data-demo="day" data-v="2026-12-13">Sun 13</button>
         <button data-demo="day" data-v="2026-12-17">Thu 17</button>
       </div>
-      <p style="margin-top:6px;font-size:12px;line-height:17px">December. Sun 13 is a week before the dinner (the bring list reminder); Thu 17 is the 3-day follow-up.</p>
+      <p style="margin-top:6px;font-size:12px;line-height:17px">December. Sun 13 is a week before the dinner (the contributions reminder); Thu 17 is the 3-day follow-up.</p>
     </div>
     <div>
       <div class="demo-label">Appearance</div>
@@ -449,7 +449,7 @@ details.more .btn+.btn{margin-top:8px}
       <div class="demo-label">Try</div>
       <ol>
         <li><b>Start over with no households</b>, open the group, tap Sarah, <b>Same household as…</b>, pick Mikey.</li>
-        <li>Time travel to <b>Sun 13</b>: Mikey gets the reminder. Tap <b>Hand out</b>, use <b>Start from last time</b>, give Salad and Rolls to Josh &amp; Emily.</li>
+        <li>Time travel to <b>Sun 13</b>: Mikey gets the reminder. Tap <b>Ask now</b>, use <b>Start from last time</b>, give Salad and Rolls to Josh &amp; Emily.</li>
         <li>Switch to <b>Josh</b>: notification, then the Bring line on Home. Try <b>Can't bring it</b>.</li>
         <li>Switch to <b>Carol</b>: open the date and tap <b>I'll bring it</b>.</li>
         <li>As Mikey, <b>Can't make it</b> → as Josh, <b>I'll cover</b>.</li>
@@ -834,8 +834,8 @@ function firePrompts(from, to){
     const nav = {g:g.id, j:j.id, d:i.date};
     uMembers(g, u).filter(p => !isStandIn(p)).forEach(p => {
       const lead = remindOf(p), rd = addDays(i.date, -lead), fd = addDays(i.date, -3);
-      if (lead > 3 && fd > from && fd <= to) pushTo(g.id, p, `${j.name} is ${whenFrom(i.date, fd)} and the bring list is still empty. Hand it out now?`, nav);
-      else if (rd > from && rd <= to) pushTo(g.id, p, `You're hosting ${j.name} ${whenFrom(i.date, rd)}. Hand out the bring list.`, nav);
+      if (lead > 3 && fd > from && fd <= to) pushTo(g.id, p, `${j.name} is ${whenFrom(i.date, fd)} and nobody's been asked to bring anything yet. Ask for contributions now?`, nav);
+      else if (rd > from && rd <= to) pushTo(g.id, p, `You're hosting ${j.name} ${whenFrom(i.date, rd)}. Ask for contributions.`, nav);
     });
   })));
 }
@@ -844,7 +844,7 @@ function promptNewHosts(g, job, date){
   if (!job.bring) return;
   const i = findInst(g.id, job.id, date); if (!i || bringOf(i).length || needsCover(i)) return;
   const u = doer(i); if (!u) return;
-  uMembers(g, u).filter(p => daysUntil(date) <= remindOf(p)).forEach(p => notify(g, [p], `You're now hosting ${job.name} on ${fShort(date)}. Hand out the bring list.`, {g:g.id, j:job.id, d:date}));
+  uMembers(g, u).filter(p => daysUntil(date) <= remindOf(p)).forEach(p => notify(g, [p], `You're now hosting ${job.name} on ${fShort(date)}. Ask for contributions.`, {g:g.id, j:job.id, d:date}));
 }
 
 /* ---------- Rendering ---------- */
@@ -888,7 +888,7 @@ function datebox(d){ return `<div class="datebox"><div class="m">${fmt(d,{month:
 function bringSummary(i){
   const items = bringOf(i); if (!items.length) return '';
   const open = items.filter(it => !itemTo(i.g, it)).length;
-  return `${items.length} on the bring list` + (open ? ` · ${open} open` : '');
+  return `${items.length} ${items.length === 1 ? 'contribution' : 'contributions'}` + (open ? ` · ${open} still needed` : '');
 }
 
 const PAGES = {
@@ -910,9 +910,9 @@ const PAGES = {
     if (ny.length){
       h += `<section class="section"><div class="sec-head"><h2>Needs you</h2></div><div class="pad stack">` + ny.map(({kind, i}) => {
         if (kind === 'bring') return `<div class="card att warn"><div class="att-ic">${ic('list',22)}</div><div class="grow">
-          <div class="ttl">Hand out the bring list</div>
+          <div class="ttl">Ask for contributions</div>
           <div class="sub">You're hosting ${esc(i.job.name)} · ${fShort(i.date)}</div>
-          <div class="acts"><button class="btn sm secondary" data-act="bring-open" ${instAttrs(i)}>Hand out</button></div></div></div>`;
+          <div class="acts"><button class="btn sm secondary" data-act="bring-open" ${instAttrs(i)}>Ask now</button></div></div></div>`;
         const who = askerUnit(i);
         return `<div class="card att"><div class="att-ic">${ic('alert',22)}</div><div class="grow">
           <div class="ttl">${who ? `${esc(uFirst(i.g, who))} can't make it` : 'Needs cover'}</div>
@@ -1013,9 +1013,9 @@ const PAGES = {
       <div class="list"><div class="li"><span class="li-ic">${ic('smartphone')}</span><div class="grow"><div class="t">Notifications</div><div class="s">${on ? 'On for this phone' : 'Off'}</div></div><button class="switch" role="switch" aria-checked="${on}" aria-label="Notifications" data-act="notif"></button></div></div>
       <div class="field-label" style="margin-top:28px">Reminder time</div>
       <div class="chips" role="group" aria-label="Reminder time">${['08:00','12:00','18:00','20:00'].map(t => `<button class="chip" data-act="rem-time" data-v="${t}" aria-pressed="${tm===t}">${t12(t)}</button>`).join('')}</div>
-      ${hasBring ? `<div class="field-label" style="margin-top:28px">Bring list reminder</div>
-      <div class="chips" role="group" aria-label="Bring list reminder">${[[14,'2 weeks before'],[7,'1 week before'],[3,'3 days before'],[1,'1 day before']].map(([d,l]) => `<button class="chip" data-act="bring-remind" data-v="${d}" aria-pressed="${br===d}">${l}</button>`).join('')}</div>
-      <p class="xs muted" style="margin:10px 4px 0">When you're hosting, we'll remind you to hand out the bring list, at your reminder time.</p>` : ''}
+      ${hasBring ? `<div class="field-label" style="margin-top:28px">When I'm hosting, remind me to ask for contributions</div>
+      <div class="chips" role="group" aria-label="Contributions reminder">${[[14,'2 weeks before'],[7,'1 week before'],[3,'3 days before'],[1,'1 day before']].map(([d,l]) => `<button class="chip" data-act="bring-remind" data-v="${d}" aria-pressed="${br===d}">${l}</button>`).join('')}</div>
+      <p class="xs muted" style="margin:10px 4px 0">At your reminder time, on the day you pick.</p>` : ''}
       <div class="sec-head" style="padding:0;margin-top:32px"><h2>My dates off</h2></div>
       <div class="list">${offs.map((o,k) => `<div class="li"><span class="li-ic">${ic('calOff')}</span><div class="grow t">${rangeText(o)}</div><button class="icon-btn" data-act="rm-off" data-scope="me" data-k="${k}" aria-label="Remove">${ic('x')}</button></div>`).join('')}
         <button class="li add" data-act="add-off" data-scope="me">${ic('plus')}Add dates off</button></div>
@@ -1183,15 +1183,15 @@ function whoChips(g, act, cur){
   const mu = myBringUnit(g);
   // one sideways-scrolling row; short labels: household name, first name, or "You"
   const label = u => isHH(g, u) ? uName(g, u) : u === mu ? 'You' : first(u);
-  return `<div class="chips scroll" role="group" aria-label="Who brings it?">${chip(act, '', 'Anyone', !cur)}${bringUnits(g).map(u => chip(act, u, esc(label(u)), cur === u)).join('')}</div>`;
+  return `<div class="chips scroll" role="group" aria-label="Who's bringing it?">${chip(act, '', 'Anyone', !cur)}${bringUnits(g).map(u => chip(act, u, esc(label(u)), cur === u)).join('')}</div>`;
 }
 function bringSection(i, s){
   const g = i.g, items = bringOf(i), host = doer(i), amHost = mine(g, host), mu = myBringUnit(g);
-  let h = `<div class="sec-h3" style="margin-bottom:${amHost || !host ? 12 : 2}px">Bring list</div>${!amHost && host ? `<p class="small muted" style="margin:0 0 12px">${esc(uFirst(g, host))} ${are(g, host)} handing these out.</p>` : ''}`;
+  let h = `<div class="sec-h3" style="margin-bottom:${amHost || !host ? 12 : 2}px">Contributions</div>${!amHost && host ? `<p class="small muted" style="margin:0 0 12px">${esc(uFirst(g, host))} ${are(g, host)} hosting and asking for these.</p>` : ''}`;
   if (!items.length){
     const last = lastTime(i);
     if (last) h += `<button class="lasttime tap" data-act="bring-last" ${instAttrs(i)}><span class="li-ic">${ic('history')}</span><div class="grow" style="min-width:0"><div class="b">Start from last time</div><div class="small muted ellip">${last.map(x => esc(x.text)).join(' · ')}</div></div></button>`;
-    else h += `<p class="small muted" style="margin:0">Nothing on the list yet.</p>`;
+    else h += `<p class="small muted" style="margin:0">Nothing asked for yet.</p>`;
   } else {
     h += `<div class="list">` + items.map(it => {
       const to = itemTo(g, it), isMine = to && to === mu;
@@ -1202,10 +1202,10 @@ function bringSection(i, s){
     }).join('') + `</div>`;
   }
   if (amHost || s.adding || !host){
-    h += `<div class="bring-add"><div class="row" style="gap:8px"><input type="text" id="bringIn" data-bind="bring-text" placeholder="${items.length ? 'Add another item' : 'Add an item, e.g. Salad'}" value="${esc(s.draft||'')}" enterkeyhint="enter" autocomplete="off" aria-label="New item"><button class="addbtn keepfocus" data-act="bring-add" aria-label="Add item">${ic('plus',22,2.25)}</button></div>
+    h += `<div class="bring-add"><div class="row" style="gap:8px"><input type="text" id="bringIn" data-bind="bring-text" placeholder="${items.length ? 'Add something else' : 'Add something to bring, e.g. Salad'}" value="${esc(s.draft||'')}" enterkeyhint="enter" autocomplete="off" aria-label="Something to bring"><button class="addbtn keepfocus" data-act="bring-add" aria-label="Add it">${ic('plus',22,2.25)}</button></div>
       ${whoChips(g, 'bring-to', s.to || '')}
       ${s.flash ? `<div class="flash">${ic('checkCircle',16)}${esc(s.flash)}</div>` : ''}</div>`;
-  } else h += `<button class="link-btn" data-act="bring-adding">${ic('plus')}Add an item</button>`;
+  } else h += `<button class="link-btn" data-act="bring-adding">${ic('plus')}Add something to bring</button>`;
   return h;
 }
 const SHEETS = {
@@ -1243,15 +1243,15 @@ const SHEETS = {
   },
   item(s){
     const g = G(s.g);
-    return sheetShell('Edit item', `<input type="text" id="itemIn" data-bind="item-text" value="${esc(s.text)}" aria-label="Item">
-      <div class="field-label">Who brings it?</div>${whoChips(g, 'item-to', s.to || '')}
+    return sheetShell('Edit contribution', `<input type="text" id="itemIn" data-bind="item-text" value="${esc(s.text)}" aria-label="Item">
+      <div class="field-label">Who's bringing it?</div>${whoChips(g, 'item-to', s.to || '')}
       <div style="margin-top:20px"><button class="btn quiet red" data-act="item-del" style="padding:0">${ic('trash',18)}Delete item</button></div>`,
       `<button class="btn main lg block" data-act="item-save">Save</button>`);
   },
   cant(s){
     const i = findInst(s.g, s.j, s.d), g = i.g, hh = isHH(g, i.assignee) && !s.p;
     return sheetShell("Can't make it?", `<p class="b" style="margin:0 0 4px">${esc(i.job.name)} · ${fShort(i.date)} · ${t12(i.job.time)}</p><p class="muted" style="margin:0">${hh ? `For ${esc(uName(g, i.assignee))}. ` : ''}Pick how to get it covered. Turns stay fair automatically.</p>
-      ${i.job.bring && bringOf(i).length ? `<p class="small muted" style="margin:12px 0 0">The bring list stays with the date, so whoever covers sees it.</p>` : ''}`,
+      ${i.job.bring && bringOf(i).length ? `<p class="small muted" style="margin:12px 0 0">The contributions stay with the date, so whoever covers sees them.</p>` : ''}`,
       `<button class="btn main lg block" data-act="cant-confirm" ${s.p ? `data-p="${s.p}"` : ''} ${instAttrs(i)}>Ask the group for cover</button><button class="btn secondary lg block" data-act="cant-self" ${s.p ? `data-p="${s.p}"` : ''} ${instAttrs(i)}>${hh ? "We'll" : "I'll"} find someone to cover</button>`);
   },
   person(s){
@@ -1280,7 +1280,7 @@ const SHEETS = {
     const me = ME();
     const rows = h.members.map(p => `<div class="hhperson">${avatar(p)}<div class="grow" style="min-width:0"><div class="b" style="overflow-wrap:anywhere">${esc(pname(p))}${p===me?' (you)':''}</div>${isStandIn(p) ? '<div class="xs muted">Stand-in</div>' : ''}</div><button class="x" data-act="hh-out" data-p="${p}" aria-label="Take ${esc(first(p))} out of this household" title="Not in this household">${ic('x',20)}</button></div>`).join('');
     const canAdd = g.members.some(p => !hhOf(g, p));
-    return sheetShell(esc(hhName(h)), `<p class="muted" style="margin:0 0 8px">They share one turn${g.jobs.some(j => byHousehold(g, j)) ? '' : ' when a job takes turns by household'} and get the same bring list items.</p>
+    return sheetShell(esc(hhName(h)), `<p class="muted" style="margin:0 0 8px">They share one turn${g.jobs.some(j => byHousehold(g, j)) ? '' : ' when a job takes turns by household'} and are asked for the same contributions.</p>
       ${rows}
       <div class="list" style="margin-top:12px">
         ${canAdd ? `<button class="li add" data-act="hh-add">${ic('userPlus')}Add someone</button>` : ''}
@@ -1318,7 +1318,7 @@ const SHEETS = {
   job(s, depth){
     const g = G(s.g), d = s.draft;
     const opts = `${hhs(g).length && d.type === 'turns' ? `<div class="field-label" style="margin-top:4px">Turns go to</div><div class="seg" role="group" aria-label="Turns go to"><button data-act="job-by" data-v="household" aria-pressed="${d.by==='household'}">Each household</button><button data-act="job-by" data-v="person" aria-pressed="${d.by!=='household'}">Each person</button></div>` : ''}
-      ${d.type === 'turns' ? `<div class="row" style="margin-top:16px;min-height:56px"><div class="grow"><div class="b">Bring list</div><div class="xs muted">Hosts hand out what others should bring.</div></div><button class="switch" role="switch" aria-checked="${!!d.bring}" aria-label="Bring list" data-act="job-bring"></button></div>` : ''}
+      ${d.type === 'turns' ? `<div class="row" style="margin-top:16px;min-height:56px"><div class="grow"><div class="b">Contributions</div><div class="xs muted">Hosts ask everyone to bring something.</div></div><button class="switch" role="switch" aria-checked="${!!d.bring}" aria-label="Contributions" data-act="job-bring"></button></div>` : ''}
       ${s.jid ? `<button class="btn secondary block" data-act="del-job" style="color:var(--danger-text);margin-top:16px">${ic('trash',18)}Delete this job</button>` : ''}`;
     return sheetShell(s.jid ? 'Edit job' : 'Add a job', jobRow(d, 'sheet:'+depth, false) +
       `<details class="more" style="margin-top:12px" ${s.moreOpen ? 'open' : ''} data-act="more-toggle"><summary>${ic('chevR',18)}More options</summary>${opts}</details>`,
@@ -1654,7 +1654,7 @@ const ACT = {
   'edit-name'(){ pushSheet({kind:'text', title:'Your name', val:pname(ME()), fn:v => { if (v.trim()) S.names[ME()] = v.trim(); }}); },
   notif(){ S.notif[ME()] = S.notif[ME()] === false; render(); },
   'rem-time'(el){ S.remTime[ME()] = el.dataset.v; render(); },
-  'bring-remind'(el){ S.bringRemind[ME()] = +el.dataset.v; render(); toast(`Bring list reminder: ${el.textContent.trim()}`); },
+  'bring-remind'(el){ S.bringRemind[ME()] = +el.dataset.v; render(); toast(`Contributions reminder: ${el.textContent.trim()}`); },
   signout(){ toast('Sign out is off in this prototype'); },
 };
 
@@ -1770,7 +1770,7 @@ document.querySelector('.stage').addEventListener('click', e => {
   // a drag isn't a tap: swallow the click that follows it
   layer.addEventListener('click', e => { if (dragged){ dragged = false; e.stopPropagation(); e.preventDefault(); } }, true);
 })();
-$('demoTitle').textContent = 'Households & Bring lists';
+$('demoTitle').textContent = 'Households & Contributions';
 S = seed(false);
 render();
 </script>

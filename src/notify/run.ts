@@ -297,7 +297,7 @@ export async function runScheduled(deps: NotifyDeps, now: Instant): Promise<Sche
     try {
       bringLog = (await notifyBringLog(deps, { now })).claimed;
     } catch (error) {
-      console.error('Bring list notifications failed', error);
+      console.error('bringList notifications failed', error);
     }
   }
   let receipts = { checked: 0, removed: 0 };
@@ -347,7 +347,7 @@ async function bringPrompts(plan: () => Promise<NotificationItem[]> | Notificati
   try {
     return await plan();
   } catch (error) {
-    console.error('Bring list prompts failed', error);
+    console.error('bringList prompts failed', error);
     return [];
   }
 }

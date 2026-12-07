@@ -76,7 +76,7 @@ export function MySlotCard({ event, slot, viewerTimeZone }: { event: EventView; 
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
-      accessibilityHint="Opens the Assignment"
+      accessibilityHint="Opens the turn"
       onPress={() => openAssignment(slot.groupId, slot.assignmentId)}
       style={({ pressed }) => ({
         flexDirection: 'row',
@@ -120,7 +120,7 @@ export function SlotRow({ slot }: { slot: SlotView }) {
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={`${slot.responsibilityName}: ${slot.whoLabel}. ${displayStatusLabel(slot.status)}.`}
-      accessibilityHint="Opens the Assignment"
+      accessibilityHint="Opens the turn"
       onPress={() => openAssignment(slot.groupId, slot.assignmentId)}
       style={({ pressed }) => ({
         flexDirection: 'row',

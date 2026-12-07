@@ -107,8 +107,8 @@ describe('Responsibilities', () => {
   it('lists active ones in fill order with a summary', () => {
     const views = responsibilityViews(sample());
     expect(views.map((v) => v.id)).toEqual(['sound', 'greeter']);
-    expect(views[0]).toMatchObject({ isPrimary: true, qualifiedCount: 2, summary: '2 members · 1 per Event · Needs confirmation' });
-    expect(views[1].summary).toBe('0 members · 2 per Event · No confirmation');
+    expect(views[0]).toMatchObject({ isPrimary: true, qualifiedCount: 2, summary: '2 members · 1 per date · Needs confirmation' });
+    expect(views[1].summary).toBe('0 members · 2 per date · No confirmation');
   });
 
   it('shows the Rotation queue in order and qualification options by name', () => {

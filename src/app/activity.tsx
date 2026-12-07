@@ -172,7 +172,7 @@ function ActivityRow({ item, first }: { item: ActivityItem; first: boolean }) {
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={`${item.unread ? 'Unread. ' : ''}${item.text}${item.detail ? ` ${item.detail}` : ''} ${item.meta}.`}
-      accessibilityHint={item.target.kind === 'assignment' ? 'Opens the Assignment' : 'Opens the group'}
+      accessibilityHint={item.target.kind === 'assignment' ? 'Opens the turn' : 'Opens the group'}
       onPress={open}
       style={({ pressed }) => ({
         flexDirection: 'row',

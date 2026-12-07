@@ -132,7 +132,7 @@ const ASSIGNMENT: Partial<Record<GroupAction, Partial<Record<string, string>>>> 
     alreadyTaken: 'Someone else just said they’ll bring that.',
     notFound: 'That item or date isn’t there anymore. Pull down to refresh.',
     invalid: 'Keep the item short (up to 80 characters), then try again.',
-    eventHasPassed: 'That date has already started, so its bring list can’t change.',
+    eventHasPassed: 'That date has already started, so its contributions can’t change.',
     conflict: 'Someone was changing the list at the same moment. Please try again.',
   },
   markCovered: {
