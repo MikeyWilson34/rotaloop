@@ -4,7 +4,8 @@ import { Pressable, View } from 'react-native';
 
 import { JobRow } from '@/components/setup/JobRow';
 import { RepeatSheet, TimeSheet } from '@/components/setup/JobSheets';
-import { Button, ConfirmSheet, Notice, SettingsList, Sheet, showToast, SwitchRow, Text } from '@/components/ui';
+import { Button, ConfirmSheet, Notice, SegmentedControl, SettingsList, Sheet, showToast, SwitchRow, Text } from '@/components/ui';
+import type { TurnsGoTo } from '@/engine/types';
 import { newJobDraft, type JobDraft } from '@/lib/groupCreate';
 import { checkJob, deleteJobCommands, jobEditCommands, newJobCommands, type JobView } from '@/lib/groupPage';
 import { todayIn } from '@/lib/groupSetup';
@@ -20,7 +21,8 @@ import type { RunCommand } from './runCommand';
  * time hides this one for a moment.
  *
  * More options holds the job's "Bring list" switch (family dinner ticket 04), for jobs that take
- * turns. It is saved after the job itself.
+ * turns. It is saved after the job itself. Above it, once the group has households, "Turns go to:
+ * Each household / Each person" (family dinner ticket 03); new jobs start on each household.
  */
 export function JobEditSheet({
   group,
@@ -43,6 +45,12 @@ export function JobEditSheet({
   const { colors, space } = useTheme();
   const [bringList, setBringListDraft] = useState(bringListOn);
   const [moreOpen, setMoreOpen] = useState(false);
+  // "Turns go to" (ADR 0010): hidden while the group has no households.
+  const hasHouseholds = group.state.households.length > 0;
+  const savedTurnsGoTo: TurnsGoTo =
+    (job && group.state.responsibilities.find((r) => r.id === job.responsibilityId)?.turnsGoTo) ||
+    (hasHouseholds ? 'household' : 'person');
+  const [turnsGoTo, setTurnsGoTo] = useState<TurnsGoTo>(savedTurnsGoTo);
   const today = useMemo(() => todayIn(group.timeZone, new Date()), [group.timeZone]);
   const [draft, setDraft] = useState<JobDraft>(() => job?.draft ?? newJobDraft(today));
   const [picking, setPicking] = useState<'repeat' | 'time' | 'delete' | null>(null);
@@ -73,7 +81,8 @@ export function JobEditSheet({
     // A job that doesn't take turns has no bring list.
     const wantBring = bringList && draft.type === 'turns';
     const bringChanged = !!setBringList && wantBring !== bringListOn;
-    if (commands.length === 0 && !bringChanged) {
+    const turnsGoToChanged = hasHouseholds && draft.type === 'turns' && turnsGoTo !== savedTurnsGoTo;
+    if (commands.length === 0 && !bringChanged && !turnsGoToChanged) {
       onClose();
       return;
     }
@@ -82,6 +91,12 @@ export function JobEditSheet({
     let ok = await runAll(commands, job ? 'saveSeries' : 'saveResponsibility');
     const added = commands.find((c) => c.type === 'addResponsibility');
     const responsibilityId = job?.responsibilityId ?? (added?.type === 'addResponsibility' ? added.responsibility.id : null);
+    if (ok && turnsGoToChanged && responsibilityId) {
+      ok = await runAll(
+        [{ type: 'editResponsibility', responsibilityId, changes: { turnsGoTo } }],
+        'saveResponsibility',
+      );
+    }
     if (ok && bringChanged && setBringList && responsibilityId) {
       const failed = await setBringList(responsibilityId, wantBring);
       if (failed) {
@@ -138,7 +153,7 @@ export function JobEditSheet({
           onPickRepeat={() => setPicking('repeat')}
           onPickTime={() => setPicking('time')}
         />
-        {setBringList && draft.type === 'turns' ? (
+        {(setBringList || hasHouseholds) && draft.type === 'turns' ? (
           <View>
             <Pressable
               accessibilityRole="button"
@@ -151,7 +166,23 @@ export function JobEditSheet({
                 More options
               </Text>
             </Pressable>
-            {moreOpen ? (
+            {moreOpen && hasHouseholds ? (
+              <View style={{ gap: space.sm, marginBottom: space.md }}>
+                <Text variant="subhead" style={{ fontWeight: '700' }}>
+                  Turns go to
+                </Text>
+                <SegmentedControl
+                  accessibilityLabel="Turns go to"
+                  options={[
+                    { value: 'household', label: 'Each household' },
+                    { value: 'person', label: 'Each person' },
+                  ]}
+                  value={turnsGoTo}
+                  onChange={setTurnsGoTo}
+                />
+              </View>
+            ) : null}
+            {moreOpen && setBringList ? (
               <SettingsList>
                 <SwitchRow
                   icon={ClipboardList}

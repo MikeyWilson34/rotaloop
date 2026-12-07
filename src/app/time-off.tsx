@@ -40,6 +40,7 @@ import {
   type RepeatChoice,
   type TimeOffItem,
   type TimeOffScope,
+  sharesTurnsWithHousehold,
 } from '@/schedule/timeOff';
 import { monthGrid, monthOf, shiftMonth } from '@/schedule/views';
 import { useTheme } from '@/theme';
@@ -279,6 +280,11 @@ export default function TimeOffScreen() {
           maxLength={200}
           returnKeyType="done"
         />
+        {sharesTurnsWithHousehold(groups) ? (
+          <Text variant="subhead" color="textSecondary">
+            Your household keeps its turns unless everyone in it is away. If that’s a problem, tap “Can’t make it” on the date.
+          </Text>
+        ) : null}
 
         {dates.length > 0 && preview.lines.length > 0 ? (
           <InfoNote icon={Route} tone="warn">

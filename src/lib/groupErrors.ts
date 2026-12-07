@@ -46,6 +46,8 @@ export type GroupAction =
   | 'mergeStandIn'
   /** Deleting the whole group (feedback-2 ticket 08). */
   | 'deleteGroup'
+  /** Making, changing or renaming a household (family dinner ticket 03). */
+  | 'household'
   /** Anything on a bring list, or a job's Bring list switch (family dinner ticket 04). */
   | 'bringList'
   | 'other';
@@ -71,6 +73,7 @@ const INVALID: Partial<Record<GroupAction, string>> = {
   addTimeOff: 'Check the days you picked, then try again.',
   decline: 'Keep the reason under 300 characters, then try again.',
   addSkipDate: "That date is already off, or the reason is too long. Pull down to refresh, then try again.",
+  household: 'The households changed while you were picking. Pull down to refresh, then try again.',
   // The server doesn't know how to delete a group yet (an older version is running).
   deleteGroup: "Couldn't delete the group right now. Please try again later.",
 };
@@ -86,6 +89,7 @@ const NOT_FOUND: Partial<Record<GroupAction, string>> = {
   removeTimeOff: 'Those dates off were already removed. Pull down to refresh.',
   addSkipDate: "That date isn't on the schedule anymore. Pull down to refresh.",
   removeSkipDate: 'Those dates off were already removed. Pull down to refresh.',
+  household: "That person or household isn't in the group anymore. Pull down to refresh.",
 };
 
 /** The cover flow's actions (simplify ticket 07): messages that replace the general ones for that action. */

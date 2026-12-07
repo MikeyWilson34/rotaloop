@@ -10,6 +10,7 @@ import { assignmentStatus } from '../engine/status';
 import type { Assignment, AssignmentStatus, Event, GroupSettings, GroupState, Instant, MemberId } from '../engine/types';
 import { dateOf, dayNumber, weekdayOf } from './expandSeries';
 import { addDays, dateIn, daysBetween, formatMonthDay } from './format';
+import { seatHousehold, sharesSeat } from './households';
 
 // ---------------------------------------------------------------------------
 // Inputs
@@ -74,7 +75,15 @@ export function slotStatus(
 // One Assignment
 
 export type Who =
-  | { kind: 'member'; memberId: MemberId; name: string; isMe: boolean }
+  | {
+      kind: 'member';
+      memberId: MemberId;
+      name: string;
+      /** The viewer's own turn, or their household's. */
+      isMe: boolean;
+      /** A household's turn: its name ("Mikey & Sarah") and its people's names (for the avatars). */
+      household?: { name: string; names: string[] } | null;
+    }
   | { kind: 'guest'; name: string }
   | { kind: 'open' };
 
@@ -120,15 +129,20 @@ export function slotView(group: ScheduleGroup, assignment: Assignment, startsAt:
     // A Coverage Request: the seat is open until someone covers it (`requestedBy` says whose it was).
     who = { kind: 'open' };
   } else if (assignment.memberId !== null) {
+    const household = seatHousehold(state, assignment.memberId, assignment.responsibilityId);
     who = {
       kind: 'member',
       memberId: assignment.memberId,
       name: memberName(state, assignment.memberId) ?? '',
-      isMe: assignment.memberId === me,
+      isMe: sharesSeat(state, assignment.memberId, assignment.responsibilityId, me),
+      // Only a household's turn carries this, so one person's turn reads exactly as before.
+      ...(household ? { household: { name: household.name, names: household.members.map((m) => m.name) } } : {}),
     };
   } else who = { kind: 'open' };
   const request = assignment.coverageRequest;
   const askedBy = request ? (request.requestedBy ?? assignment.turnOf) : null;
+  const job = assignment.responsibilityId;
+  const ours = (id: MemberId | null) => sharesSeat(state, id, job, me);
   return {
     key: `${group.id}/${assignment.id}`,
     groupId: group.id,
@@ -140,17 +154,24 @@ export function slotView(group: ScheduleGroup, assignment: Assignment, startsAt:
     status: slotStatus(assignment, startsAt, now, state.settings),
     who,
     whoLabel: whoLabel(who),
-    coveredFor: cover ? personLabel(state, askedBy, me, 'you') : null,
-    requestedBy: request && !cover ? personLabel(state, askedBy, me, 'you') : null,
-    mine: me !== null && assignment.memberId === me,
-    covering: me !== null && cover?.kind === 'member' && cover.memberId === me && askedBy !== me,
+    coveredFor: cover ? seatLabel(state, askedBy, job, me) : null,
+    requestedBy: request && !cover ? seatLabel(state, askedBy, job, me) : null,
+    mine: ours(assignment.memberId),
+    covering: cover?.kind === 'member' && ours(cover.memberId) && !ours(askedBy),
     makeUpTurn: assignment.makeUpTurnId !== null,
   };
 }
 
+/** "you" (the viewer's own or their household's), a household's name, or a person's name. */
+function seatLabel(state: GroupState, id: MemberId | null, job: string, me: MemberId | null): string | null {
+  if (id === null) return null;
+  if (sharesSeat(state, id, job, me)) return 'you';
+  return seatHousehold(state, id, job)?.name ?? memberName(state, id);
+}
+
 export function whoLabel(who: Who): string {
   if (who.kind === 'guest') return `${who.name} (not in group)`;
-  if (who.kind === 'member') return who.isMe ? 'You' : who.name;
+  if (who.kind === 'member') return who.household ? who.household.name : who.isMe ? 'You' : who.name;
   return 'Open';
 }
 

@@ -13,6 +13,7 @@ import { applyCommand, MAX_GUEST_NAME } from '../engine/commands';
 import type { Assignment, Command, GroupState, Instant, MemberId } from '../engine/types';
 import { dateIn, formatDayShort, formatTimeIn } from '../schedule/format';
 import { coverSentence, NOT_IN_GROUP } from '../schedule/history';
+import { seatHousehold, sharesSeat } from '../schedule/households';
 
 export type SheetContext = {
   state: GroupState;
@@ -98,7 +99,8 @@ export function busyThatDay(state: GroupState, target: Assignment, memberId: Mem
   if (!event) return false;
   const day = dateIn(event.startsAt, timeZone);
   return state.assignments.some((a) => {
-    if (a.id === target.id || a.memberId !== memberId) return false;
+    // Their own seats, and their household's.
+    if (a.id === target.id || !sharesSeat(state, a.memberId, a.responsibilityId, memberId)) return false;
     if (a.coverageRequest && a.coverageRequest.cover === null) return false;
     const other = state.events.find((e) => e.id === a.eventId);
     return other !== undefined && !other.skipDate && dateIn(other.startsAt, timeZone) === day;
@@ -146,13 +148,15 @@ export function cantMakeItView(ctx: SheetContext, assignmentId: string): CantMak
       findLabel: null,
     };
   }
+  // A household's turn (prototype `cant`): "For Mikey & Sarah." and "We'll find someone to cover".
+  const household = seatHousehold(ctx.state, a.memberId, a.responsibilityId);
   return {
     title: "Can't make it?",
     details,
-    message: 'Pick how to get it covered. Turns stay fair automatically.',
+    message: `${household ? `For ${household.name}. ` : ''}Pick how to get it covered. Turns stay fair automatically.`,
     withdrawingCover: false,
     askLabel: 'Ask the group for cover',
-    findLabel: "I'll find someone to cover",
+    findLabel: household ? "We'll find someone to cover" : "I'll find someone to cover",
   };
 }
 
@@ -185,8 +189,9 @@ export function coverPickerView(ctx: SheetContext, assignmentId: string): CoverP
   if (!f) return null;
   const { assignment: a } = f;
   const holder = a.coverageRequest ? a.coverageRequest.requestedBy : a.memberId;
+  // Nobody in the household whose turn it is can cover it.
   const options = state.members
-    .filter((m) => m.leftAt === null && m.id !== holder)
+    .filter((m) => m.leftAt === null && m.id !== holder && !sharesSeat(state, holder, a.responsibilityId, m.id))
     .map((m) => {
       const busy = atEventAlready(state, a, m.id);
       return {
@@ -228,10 +233,16 @@ export function needsCoverView(ctx: SheetContext, assignmentId: string, busy: bo
   if (!f || !request || request.cover) return null;
   const requester = request.requestedBy ?? f.assignment.turnOf;
   const reason = request.note ?? null;
-  if (requester === ctx.me) {
+  const job = f.assignment.responsibilityId;
+  if (requester === ctx.me || sharesSeat(ctx.state, requester, job, ctx.me)) {
     return { headline: 'Needs cover', detail: 'We’ll tell you when someone takes it. The first person to tap “I’ll cover” takes it.', reason };
   }
-  const who = requester ? `${firstName(nameOf(ctx.state, requester, ctx.me))} can’t make it.` : 'No one is on it yet.';
+  const household = seatHousehold(ctx.state, requester, job);
+  const who = household
+    ? `${household.name} can’t make it.`
+    : requester
+      ? `${firstName(nameOf(ctx.state, requester, ctx.me))} can’t make it.`
+      : 'No one is on it yet.';
   return {
     headline: 'Needs cover',
     detail: busy ? `${who} ${busyNote(ctx.groupName)}` : `${who} The first person to tap “I’ll cover” takes it.`,

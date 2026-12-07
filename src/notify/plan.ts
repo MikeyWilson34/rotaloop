@@ -27,6 +27,7 @@
  *   added and removed Assignments. Reminders, anything about your own turn being covered,
  *   and confirmation requests are always on (with push).
  */
+import { sharers } from '../engine/households';
 import type { Assignment, AssignmentChange, Event, GroupState, HistoryEntry, Instant, MemberId } from '../engine/types';
 import { localDate, zonedTimeToInstant } from '../schedule/expandSeries';
 import { addDays, dateIn, formatDayShort, formatTimeIn, relativeDay, safeZone } from '../schedule/format';
@@ -134,6 +135,28 @@ function recipientOf(state: GroupState, profiles: ProfileLookup, memberId: Membe
 
 type Recipient = NonNullable<ReturnType<typeof recipientOf>>;
 
+/**
+ * Everyone a seat of this Job held by `memberId` belongs to, who can receive push: the whole
+ * household when the Job's turns go to households (ADR 0010, family dinner ticket 03), else just
+ * that Member. A household's turn is each of theirs, so each gets its reminders and cover news.
+ */
+function seatRecipients(
+  state: GroupState,
+  profiles: ProfileLookup,
+  memberId: MemberId | null | undefined,
+  responsibilityId: string,
+): Recipient[] {
+  if (!memberId) return [];
+  return sharers(state, memberId, responsibilityId)
+    .map((id) => recipientOf(state, profiles, id))
+    .filter((x): x is Recipient => x !== null);
+}
+
+/** The Member ids sharing a seat of this Job held by `memberId` (none for null). */
+function seatPeople(state: GroupState, memberId: MemberId | null | undefined, responsibilityId: string): MemberId[] {
+  return memberId ? sharers(state, memberId, responsibilityId) : [];
+}
+
 function zoneOf(profile: NotifyProfile): string {
   return safeZone(profile.timeZone);
 }
@@ -177,7 +200,7 @@ function busyThatDay(state: GroupState, memberId: MemberId, target: Assignment, 
   if (!event) return false;
   const day = dateIn(event.startsAt, zone);
   return state.assignments.some((a) => {
-    if (a.id === target.id || a.memberId !== memberId || isOpen(a)) return false;
+    if (a.id === target.id || !seatPeople(state, a.memberId, a.responsibilityId).includes(memberId) || isOpen(a)) return false;
     const other = eventOf(state, a.eventId);
     return !!other && !other.skipDate && dateIn(other.startsAt, zone) === day;
   });
@@ -293,7 +316,7 @@ export function planCommandNotifications(input: CommandInput): NotificationItem[
       if (after && isOpen(after) && !isOpen(before)) {
         const requester = after.coverageRequest!.requestedBy;
         const reopenedBy = before?.coverageRequest?.cover?.kind === 'member' ? before.coverageRequest.cover.memberId : null;
-        for (const r of coverCandidates(group, profiles, after, [requester, actor])) {
+        for (const r of coverCandidates(group, profiles, after, [...seatPeople(state, requester, after.responsibilityId), actor])) {
           const zone = zoneOf(r.profile);
           const why = reopenedBy
             ? `${firstNameOf(state, reopenedBy) ?? 'Someone'} can't cover ${seatSentence(state, after, zone)} after all.`
@@ -306,8 +329,7 @@ export function planCommandNotifications(input: CommandInput): NotificationItem[
         }
         // The coverer withdrew: the Member who asked needs to know.
         if (before?.coverageRequest?.cover) {
-          const r = recipientOf(state, profiles, requester);
-          if (r) {
+          for (const r of seatRecipients(state, profiles, requester, after.responsibilityId)) {
             push(r, 'coverWithdrawn', after, {
               title: `${seatLabel(state, after, zoneOf(r.profile))} needs cover again`,
               body: line(r),
@@ -322,8 +344,7 @@ export function planCommandNotifications(input: CommandInput): NotificationItem[
       if (coveredNow(change) && after?.coverageRequest?.cover) {
         const sentence = (r: Recipient) => coverSentence(entry, historyContext(state, r)) ?? line(r);
         const requesterId = after.coverageRequest.requestedBy;
-        const requester = recipientOf(state, profiles, requesterId);
-        if (requester) {
+        for (const requester of seatRecipients(state, profiles, requesterId, after.responsibilityId)) {
           told.add(requester.member.id);
           push(requester, 'covered', after, {
             title: `${seatLabel(state, after, zoneOf(requester.profile))} is covered`,
@@ -332,8 +353,8 @@ export function planCommandNotifications(input: CommandInput): NotificationItem[
         }
         const cover = after.coverageRequest.cover;
         if (cover.kind === 'member') {
-          const coverer = recipientOf(state, profiles, cover.memberId);
-          if (coverer) {
+          // A household that covers: the cover is held under one of them, and it's all of theirs.
+          for (const coverer of seatRecipients(state, profiles, cover.memberId, after.responsibilityId)) {
             told.add(coverer.member.id);
             push(coverer, 'askedToConfirmCover', after, {
               title: `You're covering ${seatLabel(state, after, zoneOf(coverer.profile))}`,
@@ -356,8 +377,7 @@ export function planCommandNotifications(input: CommandInput): NotificationItem[
         before.confirmation !== 'requested' &&
         after.confirmation === 'requested'
       ) {
-        const r = recipientOf(state, profiles, after.memberId);
-        if (r) {
+        for (const r of seatRecipients(state, profiles, after.memberId, after.responsibilityId)) {
           const zone = zoneOf(r.profile);
           push(r, 'confirmationRequested', after, {
             title: `Please confirm: ${seatLabel(state, after, zone)}`,
@@ -367,18 +387,21 @@ export function planCommandNotifications(input: CommandInput): NotificationItem[
         continue;
       }
 
-      planScheduleChange(change, added, (memberId, a) => {
-        // The swapped turn itself was just told in the cover sentence.
-        if (told.has(memberId) && after?.makeUpTurnId && swapTurns.has(after.makeUpTurnId)) return;
-        const r = recipientOf(state, profiles, memberId);
-        if (!r || !r.profile.notifyChanges) return;
-        const ctx = historyContext(state, r);
-        const what = describeAssignmentChange(change, ctx).text;
-        const madeUp = after?.makeUpTurnId && !before?.makeUpTurnId && after.memberId === memberId ? ' (a swapped turn)' : '';
-        push(r, 'scheduleChange', a, {
-          title: `Schedule change: ${seatLabel(state, a, zoneOf(r.profile))}`,
-          body: `${what}${madeUp}. ${line(r)}`,
-        });
+      planScheduleChange(change, added, (holderId, a) => {
+        // Everyone in the household whose seat it is (ADR 0010).
+        for (const r of seatRecipients(state, profiles, holderId, a.responsibilityId)) {
+          const memberId = r.member.id;
+          // The swapped turn itself was just told in the cover sentence.
+          if (told.has(memberId) && after?.makeUpTurnId && swapTurns.has(after.makeUpTurnId)) continue;
+          if (!r.profile.notifyChanges) continue;
+          const ctx = historyContext(state, r);
+          const what = describeAssignmentChange(change, ctx).text;
+          const madeUp = after?.makeUpTurnId && !before?.makeUpTurnId && after.memberId === holderId ? ' (a swapped turn)' : '';
+          push(r, 'scheduleChange', a, {
+            title: `Schedule change: ${seatLabel(state, a, zoneOf(r.profile))}`,
+            body: `${what}${madeUp}. ${line(r)}`,
+          });
+        }
       });
     }
   });
@@ -496,8 +519,8 @@ export function planScheduledNotifications(input: ScheduledInput): NotificationI
       const open = isOpen(a);
 
       // Reminders.
-      const holder = open ? null : recipientOf(state, profiles, a.memberId);
-      if (holder) {
+      // A household's turn reminds each of them, on their own reminder settings.
+      for (const holder of open ? [] : seatRecipients(state, profiles, a.memberId, a.responsibilityId)) {
         const zone = zoneOf(holder.profile);
         for (const days of [...new Set(holder.profile.reminderDaysBefore)].sort((x, y) => y - x)) {
           const at = reminderDueAt(event.startsAt, days, holder.profile);
@@ -518,7 +541,7 @@ export function planScheduledNotifications(input: ScheduledInput): NotificationI
         if (t >= deadline) {
           // The one follow-up to the Qualified Members.
           if (openedBefore && due(deadline)) {
-            for (const r of coverCandidates(group, profiles, a, [request.requestedBy])) {
+            for (const r of coverCandidates(group, profiles, a, seatPeople(state, request.requestedBy, a.responsibilityId))) {
               const zone = zoneOf(r.profile);
                             add(r, 'coverageFollowUp', a, 'deadline', {
                 title: `Still needs cover: ${seatLabel(state, a, zone)}`,

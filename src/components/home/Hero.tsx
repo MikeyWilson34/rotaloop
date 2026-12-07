@@ -55,7 +55,7 @@ export function Hero({ hero, busy, onOpen, onCantMakeIt, onConfirm, onAnswer, an
       <Pressable
         accessibilityRole="button"
         accessibilityHint="Opens the details"
-        accessibilityLabel={`${hero.responsibilityName}, ${hero.groupName}. ${hero.dayLabel}, ${hero.timeLabel}. ${hero.relative}.`}
+        accessibilityLabel={`${hero.responsibilityName}, ${hero.groupName}. ${hero.dayLabel}, ${hero.timeLabel}. ${hero.relative}${hero.household ? `, ${hero.household.name}` : ''}.`}
         onPress={onOpen}
         style={({ pressed }) => ({ opacity: pressed ? 0.85 : 1 })}>
         <Text variant="overline" style={{ color: ON_NAVY_2 }}>
@@ -71,7 +71,9 @@ export function Hero({ hero, busy, onOpen, onCantMakeIt, onConfirm, onAnswer, an
           {hero.responsibilityName}
         </Text>
         <Text style={{ fontFamily: fonts.bold, fontSize: 16, lineHeight: 22, color: colors.onNavy }}>{`${hero.dayLabel} · ${hero.timeLabel}`}</Text>
-        <Text style={{ fontFamily: fonts.regular, fontSize: 14, lineHeight: 20, color: ON_NAVY_2, marginTop: 2 }}>{hero.relative}</Text>
+        <Text style={{ fontFamily: fonts.regular, fontSize: 14, lineHeight: 20, color: ON_NAVY_2, marginTop: 2 }}>
+          {hero.household ? `${hero.relative} · ${hero.household.name}` : hero.relative}
+        </Text>
         {headcount && hero.headcount ? (
           <Text style={{ fontFamily: fonts.regular, fontSize: 14, lineHeight: 20, color: ON_NAVY_2, marginTop: 10 }}>
             {`${hero.headcount.counts.coming} coming so far`}

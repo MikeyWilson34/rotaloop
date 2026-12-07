@@ -20,6 +20,10 @@
 // Family dinner ticket 04: switches on a job's Bring list (Edit job → More options), adds an item to a
 // date (Enter keeps the field focused), edits and deletes it. Needs the 20261128000000 migration and
 // the new group-command; skipped with a "needs server deploy" note until both are deployed.
+// Family dinner ticket 03: makes a household from the Members list (your own row → "Same household
+// as…" → tick a stand-in → Save, answering the one-time "take turns by household?" question), opens
+// the household's row and takes the stand-in out again. Needs the 20261127000000 migration and the
+// new group-command; skipped with a "needs server deploy" note until both are deployed.
 // Last, it creates a throwaway group and deletes it (feedback-2 ticket 08; skipped with a note
 // while the server can't delete groups).
 //
@@ -150,6 +154,16 @@ async function serverHasBringLists() {
     body: JSON.stringify({ p_group_ids: [] }),
   }).catch(() => null);
   return !!r && r.status !== 404;
+}
+
+/** Whether the server has Households (migration 20261127000000). Asked from Node, so a 404 isn't a page error. */
+async function serverHasHouseholds() {
+  const { url, key } = supabaseEnv();
+  if (!url || !key) return false;
+  const r = await fetch(`${url}/rest/v1/households?select=id&limit=1`, {
+    headers: { apikey: key, Authorization: `Bearer ${key}` },
+  }).catch(() => null);
+  return !!r && r.ok;
 }
 
 /** Taps "Show more dates" until the job's turn is listed: its next date can be past the first rows, depending on the day and time. */
@@ -841,6 +855,49 @@ try {
 
   await page.goto(`${BASE}${groupPath}`);
   await expectScreen('remove: back on the group page', /Coming up/);
+
+  // Households (family dinner ticket 03): made from the Members list, no setup screen.
+  current = 'households';
+  if (await serverHasHouseholds()) {
+    const zoe = `${second} Standin ${stamp}`;
+    await expectScreen('households: "Add a household" under Members', /Add a household/);
+    const mine = page.getByRole('button', { name: `${me} (you)`, exact: true }).filter({ visible: true }).first();
+    await mine.scrollIntoViewIfNeeded();
+    await mine.click();
+    await expectScreen('households: your own sheet', new RegExp(`${me} \(you\)[\s\S]*Same household as…`));
+    if (process.env.E2E_SHOTS) await shoot('household-person-sheet');
+    await page.getByRole('button', { name: /^Same household as…/ }).last().click();
+    await expectScreen('households: the picker', /Who do you share turns with? Pick one or more./);
+    await page.getByRole('checkbox', { name: zoe, exact: true }).click();
+    await expectScreen('households: the picker names the household', new RegExp(`${first} & ${second} will share one turn`));
+    if (process.env.E2E_SHOTS) await shoot('household-picker');
+    await click('Save');
+    // The group's first household: the one-time question about its jobs.
+    await expectScreen('households: take turns by household?', /take turns by household?/);
+    if (process.env.E2E_SHOTS) await shoot('household-ask');
+    if (await button('Yes, by household').isVisible().catch(() => false)) await click('Yes, by household');
+    else await click('Done');
+    await sleep(1500);
+    const row = page.getByRole('button', { name: new RegExp(`^${first} & ${second}, household`) }).filter({ visible: true }).first();
+    await row.scrollIntoViewIfNeeded();
+    await expectScreen('households: one row in Members', new RegExp(`${first} & ${second}[\s\S]*Household · ${first} \(you\), ${second} \(stand-in\)`));
+    if (process.env.E2E_SHOTS) await shoot('household-members-row');
+    await row.click();
+    await expectScreen('households: the household sheet', /They share one turn[sS]*Rename/);
+    if (process.env.E2E_SHOTS) await shoot('household-sheet');
+    await page.getByRole('button', { name: `Take ${second} out of this household`, exact: true }).click();
+    await expectScreen('households: taken out, the household ends', /take turns on their own now/);
+    await sleep(4500);
+    if (await page.getByRole('button', { name: new RegExp(`^${first} & ${second}, household`) }).count()) {
+      throw new Error('households: the household is still in Members');
+    }
+    await page.goto(`${BASE}/activity`);
+    await expectScreen('households: Activity lines', new RegExp(`You made ${first} & ${second} a household`));
+    await page.goto(`${BASE}${groupPath}`);
+    await expectScreen('households: back on the group page', /Coming up/);
+  } else {
+    skip('households steps: needs server deploy (migration 20261127000000_households, group-command)');
+  }
 
   // The install icon (feedback-2 tickets 06 and 07): other browser contexts, signed in as the same
   // guest (its stored session), with a phone's user agent and touch.
