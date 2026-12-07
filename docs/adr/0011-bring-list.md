@@ -19,3 +19,7 @@ A family Group's dinner hosts hand out side dishes ("you bring salad, you bring 
 - Deleting a Group hides its items like everything else (`is_group_member` is false for a deleted Group).
 - Editing a Job's schedule so a date is replaced by a new one loses that date's list. Dates that stay at the same time keep their ids and their lists.
 - No Activity entries yet: Activity is built from `schedule_history`, and items aren't schedule changes. The log can feed Activity later.
+
+## Words (2026-12-06)
+
+The product owner renamed the feature on screen to **Contributions** (one item is a contribution; "Ask for contributions" for hosts). Code, tables, functions and this ADR keep "bring list" (`bringList`, `bring_items`, `responsibilities.bring_list`). Lines about one item stay plain: "Bring: Salad", "Still needed: Ice", "I'll bring it", "Can't bring it". The banned-words test keeps "bring list" off the screen.

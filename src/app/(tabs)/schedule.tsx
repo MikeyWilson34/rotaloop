@@ -71,14 +71,14 @@ export default function ScheduleScreen() {
             Schedule
           </Text>
           <Text variant="subhead" color="textSecondary">
-            {scope === 'me' ? 'Your Assignments' : 'All your groups'}
+            {scope === 'me' ? 'Your turns' : 'All your groups'}
             {otherZone ? ` · Times in your time zone (${zoneCity(viewerTimeZone)})` : ''}
           </Text>
         </View>
         {/* Time Off (ticket 10). */}
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Time Off"
+          accessibilityLabel="Dates off"
           onPress={() => router.push('/time-off')}
           style={({ pressed }) => ({
             width: minTapTarget,
@@ -117,12 +117,12 @@ export default function ScheduleScreen() {
     body = (
       <EmptyCard
         title="You're not in a group yet"
-        text="Join or start a group, and its Events and your turns show up here.">
+        text="Join or start a group, and its dates and your turns show up here.">
         <Button label="Go to Groups" variant="secondary" onPress={() => router.push('/groups')} />
       </EmptyCard>
     );
   } else if (allEvents.length === 0) {
-    body = <EmptyCard title="No Events yet" text="No dates yet. Add a job in the group's settings." />;
+    body = <EmptyCard title="No dates yet" text="No dates yet. Add a job in the group's settings." />;
   } else if (view === 'list') {
     body =
       weeks.length === 0 ? (
@@ -130,8 +130,8 @@ export default function ScheduleScreen() {
           title={scope === 'me' ? 'Nothing scheduled for you' : 'Nothing scheduled'}
           text={
             scope === 'me'
-              ? "You have no upcoming Assignments. See who's serving with \"Everyone in my groups\"."
-              : 'No upcoming Events in your groups.'
+              ? "You have no upcoming turns. See who's serving with \"Everyone in my groups\"."
+              : 'No upcoming dates in your groups.'
           }
         />
       ) : (
@@ -195,7 +195,7 @@ export default function ScheduleScreen() {
 
 function EmptyCard({ title, text, children }: { title: string; text: string; children?: React.ReactNode }) {
   const { space } = useTheme();
-  const isEmptyEvents = title === 'No Events yet';
+  const isEmptyEvents = title === 'No dates yet';
   return (
     <Card style={{ gap: space.md, alignItems: 'center', paddingVertical: space.xxl }}>
       <IconTile icon={isEmptyEvents ? CalendarPlus : CalendarDays} size={48} bg="primaryTint" fg="primary" />

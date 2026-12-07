@@ -321,7 +321,7 @@ export default function MeScreen() {
         </Section>
 
         {hasBringList ? (
-          <Section label="Bring list reminder">
+          <Section label="When I'm hosting, remind me to ask for contributions">
             <ChipGroup>
               {BRING_REMINDER_OPTIONS.map((option) => (
                 <Chip
@@ -333,7 +333,7 @@ export default function MeScreen() {
               ))}
             </ChipGroup>
             <Text variant="caption" color="textSecondary">
-              {"When you're hosting, we'll remind you to hand out the bring list, at your reminder time."}
+              At your reminder time, on the day you pick.
             </Text>
           </Section>
         ) : null}

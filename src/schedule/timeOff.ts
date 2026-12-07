@@ -290,7 +290,7 @@ export function timeOffPreview(plan: TimeOffPlan, now: Instant, viewerTimeZone: 
           group.state.settings.timeOffHandling === 'askVolunteer'
             ? `${group.name} asks for a volunteer`
             : 'no one free to swap with';
-        lines.push({ ...line, text: `Becomes a Coverage Request (${why}).`, kind: 'coverage' });
+        lines.push({ ...line, text: `Needs cover (${why}).`, kind: 'coverage' });
         continue;
       }
       // Who takes the seat at this Event now, and where the person's turn went.
@@ -332,8 +332,8 @@ export function savedToast(preview: TimeOffPreview): string {
   const requests = preview.lines.length - routed;
   if (routed === 0 && requests === 0) return 'Dates off saved. We’ll schedule around it.';
   const parts: string[] = [];
-  if (routed) parts.push(`Routed around ${routed} ${routed === 1 ? 'Assignment' : 'Assignments'}`);
-  if (requests) parts.push(`${requests} ${requests === 1 ? 'Coverage Request' : 'Coverage Requests'} sent`);
+  if (routed) parts.push(`Routed around ${routed} ${routed === 1 ? 'turn' : 'turns'}`);
+  if (requests) parts.push(`${requests} ${requests === 1 ? 'turn needs' : 'turns need'} cover`);
   return `Dates off saved. ${parts.join('; ')}.`;
 }
 

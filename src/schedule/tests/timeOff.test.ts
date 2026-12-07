@@ -160,7 +160,7 @@ describe('preview', () => {
       expect.objectContaining({ title: 'Sound, Sun, Dec 13', text: 'Ben takes it, and you take Ben’s turn on Dec 20.', kind: 'route' }),
     ]);
     expect(preview.othersAffected).toBe(1);
-    expect(savedToast(preview)).toBe('Dates off saved. Routed around 1 Assignment.');
+    expect(savedToast(preview)).toBe('Dates off saved. Routed around 1 turn.');
   });
 
   it('asks for a volunteer: it becomes a Coverage Request', () => {
@@ -170,11 +170,11 @@ describe('preview', () => {
     expect(preview.lines).toEqual([
       expect.objectContaining({
         title: 'Sound, Sun, Dec 13',
-        text: 'Becomes a Coverage Request (Sunday Team asks for a volunteer).',
+        text: 'Needs cover (Sunday Team asks for a volunteer).',
         kind: 'coverage',
       }),
     ]);
-    expect(savedToast(preview)).toBe('Dates off saved. 1 Coverage Request sent.');
+    expect(savedToast(preview)).toBe('Dates off saved. 1 turn needs cover.');
   });
 
   it('nothing to change on days I am not serving', () => {
@@ -264,7 +264,7 @@ describe('history with reasons and repeats', () => {
     const texts = b.history.slice(-2).map((h) => describeHistoryEntry(h, ctx).text);
     expect(texts).toEqual([
       'Ben marked Sun, Jan 3 as a day off (Holiday: Building closed). Turns move forward one date.',
-      'Cal added Time Off (Dec 13, repeats weekly).',
+      'Cal added dates off (Dec 13, repeats weekly).',
     ]);
   });
 });

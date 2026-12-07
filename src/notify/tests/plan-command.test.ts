@@ -54,6 +54,12 @@ describe('a new Coverage Request', () => {
     expect(who(items)).toEqual([`${ACCOUNT.ben}:coverageRequest`, `${ACCOUNT.cal}:coverageRequest`]);
     expect(items[0].body).toContain("Pat can't make Greeter on Sun, Nov 22 at 9:00 AM.");
   });
+  it('uses the first name, split at spaces (not at the letter s)', () => {
+    const t = new TestGroup();
+    t.state = { ...t.state, members: t.state.members.map((m) => (m.id === 'pat' ? { ...m, name: 'Chris Wilson' } : m)) };
+    t.run({ type: 'decline', assignmentId: 'a2' }, 'ana');
+    expect(plan(t)[0].body).toContain("Chris can't make Greeter on Sun, Nov 22 at 9:00 AM.");
+  });
 
   it('nothing is sent for Events that have started', () => {
     const t = new TestGroup();
@@ -184,7 +190,7 @@ describe('schedule changes', () => {
     expect(items.some((i) => i.accountId === ACCOUNT.ben)).toBe(false);
     const cal = items.filter((i) => i.accountId === ACCOUNT.cal);
     expect(cal.length).toBeGreaterThan(0);
-    expect(cal.some((i) => i.body.includes('Ben added Time Off'))).toBe(true);
+    expect(cal.some((i) => i.body.includes('Ben added dates off'))).toBe(true);
   });
 
   it('an Admin series edit tells the affected Members; Events it adds are not news', () => {

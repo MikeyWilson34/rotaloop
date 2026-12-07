@@ -91,6 +91,9 @@ describe('standInsByMatch ("Are you one of these?")', () => {
     expect(names('  RUTH ')).toEqual(['ruth', 'Ruth Smith', 'Ruthie', 'Pat Morgan', 'Sam']);
     expect(names('Pat')).toEqual(['Pat Morgan', 'ruth', 'Ruthie', 'Ruth Smith', 'Sam']);
   });
+  it('matches first names containing an s', () => {
+    expect(standInsByMatch([{ name: 'Sam' }, { name: 'Chris' }], 'Chris Wilson').map((p) => p.name)).toEqual(['Chris', 'Sam']);
+  });
 
   it('keeps join order when nothing matches or there is no name', () => {
     expect(names('Zed')).toEqual(people.map((p) => p.name));

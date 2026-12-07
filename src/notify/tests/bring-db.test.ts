@@ -156,7 +156,7 @@ describe('the host prompt in the 15-minute job', () => {
     await runScheduled(d, '2026-12-20T18:05:00.000Z');
     const prompts = sent.filter((s) => s.payload.title === "You're hosting Family dinner");
     expect(prompts).toHaveLength(1);
-    expect(prompts[0].payload.body).toBe("You're hosting Family dinner on Sun, Jan 3. Hand out the bring list. · Family");
+    expect(prompts[0].payload.body).toBe("You're hosting Family dinner on Sun, Jan 3. Ask for contributions. · Family");
     expect(prompts[0].payload.url).toMatch(/\?bring=1$/);
     await runScheduled(d, '2026-12-20T18:20:00.000Z');
     expect(sent.filter((s) => s.payload.title === "You're hosting Family dinner")).toHaveLength(1);

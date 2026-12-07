@@ -229,7 +229,7 @@ function coverCandidates(group: NotifyGroup, profiles: ProfileLookup, a: Assignm
 /** "Grace" from "Grace Hopper". */
 function firstNameOf(state: GroupState, id: MemberId | null | undefined): string | null {
   const name = id ? state.members.find((m) => m.id === id)?.name.trim() : undefined;
-  return name ? name.split(/s+/)[0] : null;
+  return name ? name.split(/\s+/)[0] : null;
 }
 
 /** "Grace can't make Greeter on Sun, Nov 29 at 10:00 AM." or "Greeter on ... needs cover." */

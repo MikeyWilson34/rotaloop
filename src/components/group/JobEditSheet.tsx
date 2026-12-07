@@ -186,8 +186,8 @@ export function JobEditSheet({
               <SettingsList>
                 <SwitchRow
                   icon={ClipboardList}
-                  label="Bring list"
-                  description="Hosts hand out what others should bring."
+                  label="Contributions"
+                  description="Hosts ask everyone to bring something."
                   value={bringList}
                   onValueChange={setBringListDraft}
                   disabled={busy}

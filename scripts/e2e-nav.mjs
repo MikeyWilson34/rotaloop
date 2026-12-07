@@ -163,7 +163,8 @@ async function serverHasHouseholds() {
   const r = await fetch(`${url}/rest/v1/households?select=id&limit=1`, {
     headers: { apikey: key, Authorization: `Bearer ${key}` },
   }).catch(() => null);
-  return !!r && r.ok;
+  // anon may not read households (401/403 once deployed); a missing table is a 404.
+  return !!r && r.status !== 404;
 }
 
 /** Taps "Show more dates" until the job's turn is listed: its next date can be past the first rows, depending on the day and time. */
@@ -243,10 +244,16 @@ async function expectScreen(tag, expected) {
   console.log(`ok  ${tag}  (${path})`);
 }
 
-const button = (name) => page.getByRole('button', { name, exact: true }).last();
+/** The last visible button with this name: a sheet that is closing keeps its (hidden) buttons for a moment. */
+const button = (name) => page.getByRole('button', { name, exact: true }).filter({ visible: true }).last();
 const click = async (name) => {
   await button(name).click();
 };
+/** Waits until no sheet heading matching `title` is visible (a sheet closing after Save). */
+async function sheetGone(title) {
+  await page.getByText(title, { exact: true }).filter({ visible: true }).first().waitFor({ state: 'hidden', timeout: 10_000 }).catch(() => {});
+  await sleep(400);
+}
 const fill = async (label, value) => page.getByLabel(label, { exact: true }).last().fill(value);
 /** Taps Back until the group page (its "Coming up" section) shows again. */
 async function backToGroup(tag) {
@@ -507,11 +514,13 @@ try {
   await expectScreen('edit job sheet', /Edit job/);
   await fill('Job 1 name', renamed);
   await click('Save job');
+  await sheetGone('Edit job');
   await expectScreen('job saved', new RegExp(renamed));
   await click('Add a job');
   await expectScreen('add job sheet', /Add a job/);
   await fill('Job 1 name', addedJob);
   await click('Add job');
+  await sheetGone('Add a job');
   await expectScreen('job added', new RegExp(addedJob));
   await click('More options');
   await expectScreen('more options', /Time zone/);
@@ -520,34 +529,44 @@ try {
 
   // Bring list (family dinner ticket 04) on the added job.
   current = 'bring list';
+  let bringListOn = false;
   if (await serverHasBringLists()) {
     await click('Group settings');
-    await page.getByRole('button', { name: new RegExp(`^${addedJob},`) }).filter({ visible: true }).first().click();
+    await expectScreen('bring list: group settings', /Jobs[\s\S]*Dates off/);
+    // The settings row ("<job>, every Sunday · 10:00am"), not the group page's date row under it.
+    await page
+      .getByRole('button', { name: new RegExp(`^${addedJob}, (?!(Mon|Tue|Wed|Thu|Fri|Sat|Sun), )`) })
+      .filter({ visible: true })
+      .first()
+      .click();
     await expectScreen('bring list: edit job', /Edit job/);
     await click('More options');
-    await expectScreen('bring list: the switch under More options', /Hosts hand out what others should bring/);
-    await page.getByRole('switch', { name: 'Bring list' }).click();
+    await expectScreen('bring list: the switch under More options', /Hosts ask everyone to bring something/);
+    await page.getByRole('switch', { name: 'Contributions' }).click();
     await click('Save job');
-    await sleep(1200);
+    await sheetGone('Edit job');
+    await sleep(800);
     await backToGroup('bring list');
+    bringListOn = true;
     for (let i = 0; i < 8 && (await page.locator(`[aria-label^="${addedJob},"]`).filter({ visible: true }).count()) === 0; i++) {
       await click('Show more dates');
       await sleep(300);
     }
     await page.locator(`[aria-label^="${addedJob},"]`).filter({ visible: true }).first().click();
-    await expectScreen('bring list: section on the date', /Bring list/);
-    if (!(await page.getByLabel('New item', { exact: true }).isVisible().catch(() => false))) await click('Add an item');
-    await page.getByLabel('New item', { exact: true }).fill('E2E Salad');
-    await page.getByLabel('New item', { exact: true }).press('Enter');
+    await expectScreen('bring list: Contributions on the date', /Contributions/);
+    if (!(await page.getByLabel('Something to bring', { exact: true }).isVisible().catch(() => false))) await click('Add something to bring');
+    await page.getByLabel('Something to bring', { exact: true }).fill('E2E Salad');
+    await page.getByLabel('Something to bring', { exact: true }).press('Enter');
     await expectScreen('bring list: item added', /E2E Salad\s*Anyone/);
     const focused = await page.evaluate(() => document.activeElement?.getAttribute('aria-label'));
-    if (focused !== 'New item') throw new Error(`bring list: focus left the item field after Enter (${focused})`);
-    await page.getByLabel('New item', { exact: true }).blur();
+    if (focused !== 'Something to bring') throw new Error(`bring list: focus left the item field after Enter (${focused})`);
+    await page.getByLabel('Something to bring', { exact: true }).blur();
     if (process.env.E2E_SHOTS) await shoot('bring-list-date');
     await page.getByRole('button', { name: 'E2E Salad, Anyone. Edit', exact: true }).click();
-    await expectScreen('bring list: edit item sheet', /Edit item[\s\S]*Who brings it\?/);
+    await expectScreen('bring list: Edit contribution sheet', /Edit contribution[\s\S]*Who's bringing it\?/);
     await click('Delete item');
-    await sleep(1000);
+    await sheetGone('Edit contribution');
+    await sleep(600);
     if (/E2E Salad/.test(await bodyText())) throw new Error('bring list: the item was not deleted');
     results.push('ok  bring list: item deleted');
     console.log('ok  bring list: item deleted');
@@ -606,6 +625,7 @@ try {
     ]) {
       await bottomTab(tab).click();
       await expectScreen(`round ${round}: ${tab} tab`, expected);
+      if (round === 1 && tab === 'Me' && bringListOn) await expectScreen('Me: contributions reminder (ticket 05)', /When I'm hosting, remind me to ask for contributions/);
     }
     // The bell opens Activity as a pushed page; Back returns to Home.
     await page.getByRole('button', { name: /^Activity/ }).filter({ visible: true }).first().click();
@@ -859,31 +879,32 @@ try {
   // Households (family dinner ticket 03): made from the Members list, no setup screen.
   current = 'households';
   if (await serverHasHouseholds()) {
-    const zoe = `${second} Standin ${stamp}`;
+    // Zoe's stand-in was merged into the real Zoe earlier ("This is someone in the group").
+    const zoe = `${second} Real ${stamp}`;
     await expectScreen('households: "Add a household" under Members', /Add a household/);
     const mine = page.getByRole('button', { name: `${me} (you)`, exact: true }).filter({ visible: true }).first();
     await mine.scrollIntoViewIfNeeded();
     await mine.click();
-    await expectScreen('households: your own sheet', new RegExp(`${me} \(you\)[\s\S]*Same household as…`));
+    await expectScreen('households: your own sheet', new RegExp(String.raw`${me} \(you\)[\s\S]*Same household as…`));
     if (process.env.E2E_SHOTS) await shoot('household-person-sheet');
     await page.getByRole('button', { name: /^Same household as…/ }).last().click();
-    await expectScreen('households: the picker', /Who do you share turns with? Pick one or more./);
+    await expectScreen('households: the picker', /Who do you share turns with\? Pick one or more\./);
     await page.getByRole('checkbox', { name: zoe, exact: true }).click();
     await expectScreen('households: the picker names the household', new RegExp(`${first} & ${second} will share one turn`));
     if (process.env.E2E_SHOTS) await shoot('household-picker');
     await click('Save');
     // The group's first household: the one-time question about its jobs.
-    await expectScreen('households: take turns by household?', /take turns by household?/);
+    await expectScreen('households: take turns by household?', /take turns by household\?/i);
     if (process.env.E2E_SHOTS) await shoot('household-ask');
     if (await button('Yes, by household').isVisible().catch(() => false)) await click('Yes, by household');
     else await click('Done');
     await sleep(1500);
     const row = page.getByRole('button', { name: new RegExp(`^${first} & ${second}, household`) }).filter({ visible: true }).first();
     await row.scrollIntoViewIfNeeded();
-    await expectScreen('households: one row in Members', new RegExp(`${first} & ${second}[\s\S]*Household · ${first} \(you\), ${second} \(stand-in\)`));
+    await expectScreen('households: one row in Members', new RegExp(String.raw`${first} & ${second}[\s\S]*Household · ${first} \(you\), ${second}`));
     if (process.env.E2E_SHOTS) await shoot('household-members-row');
     await row.click();
-    await expectScreen('households: the household sheet', /They share one turn[sS]*Rename/);
+    await expectScreen('households: the household sheet', /They share one turn[\s\S]*Rename/);
     if (process.env.E2E_SHOTS) await shoot('household-sheet');
     await page.getByRole('button', { name: `Take ${second} out of this household`, exact: true }).click();
     await expectScreen('households: taken out, the household ends', /take turns on their own now/);

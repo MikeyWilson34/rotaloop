@@ -104,7 +104,7 @@ describe('the host prompt', () => {
       kind: 'bringPrompt',
       offsetKey: 'prompt',
       title: "You're hosting Family dinner",
-      body: "You're hosting Family dinner next Sunday. Hand out the bring list. · Family",
+      body: "You're hosting Family dinner next Sunday. Ask for contributions. · Family",
       url: `/assignment/g1/${hosts(group().state, 'w1').id}?bring=1`,
     });
   });
@@ -135,8 +135,8 @@ describe('the host prompt', () => {
     const followUps = plan.send.filter((i) => i.eventId === 'w1' && i.offsetKey === 'followUp');
     expect(who(followUps)).toEqual(['mikey']);
     expect(followUps[0]).toMatchObject({
-      title: 'The bring list is still empty',
-      body: 'Family dinner is on Sunday and the bring list is still empty. Hand it out now? · Family',
+      title: 'Nothing asked for yet',
+      body: "Family dinner is on Sunday and nobody's been asked to bring anything yet. Ask for contributions now? · Family",
     });
     // The prompt is recorded with it, so it can't come after the follow-up.
     expect(plan.silent.map((i) => i.dedupeKey)).toContain(`bringPrompt:g1:w1:dinner:prompt:acct-mikey`);
@@ -159,7 +159,7 @@ describe('the host prompt', () => {
     const w1 = sent.filter((i) => i.eventId === 'w1').map((i) => `${i.accountId.replace('acct-', '')} ${i.offsetKey} ${i.title}`);
     expect(w1).toEqual([
       "mikey prompt You're hosting Family dinner",
-      'mikey followUp The bring list is still empty',
+      'mikey followUp Nothing asked for yet',
       "sarah prompt You're hosting Family dinner",
     ]);
     // Josh & Emily host w2 (Jan 10): Josh 2 weeks before plus the follow-up, Emily a week before plus the follow-up.
@@ -216,7 +216,7 @@ describe('new hosts after a cover', () => {
     expect(plan.send[0]).toMatchObject({
       offsetKey: 'prompt',
       title: "You're now hosting Family dinner",
-      body: "You're now hosting Family dinner on Sun, Jan 3. Hand out the bring list. · Family",
+      body: "You're now hosting Family dinner on Sun, Jan 3. Ask for contributions. · Family",
     });
     // Emily covered it herself: her prompt is recorded, not sent, so the job doesn't send it later.
     expect(who(plan.silent)).toEqual(['emily']);

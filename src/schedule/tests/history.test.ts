@@ -110,8 +110,8 @@ describe('describeHistoryEntry', () => {
   });
 
   it('describes Events being added', () => {
-    expect(texts('addEvents')[0]).toBe('You added 8 Events.');
-    expect(first('addEvents').detail).toBe('16 Assignments changed.');
+    expect(texts('addEvents')[0]).toBe('You added 8 dates.');
+    expect(first('addEvents').detail).toBe('16 turns changed.');
     expect(texts('fillSchedule')).toEqual(['The schedule was filled from the Rotations.']);
   });
 
@@ -128,7 +128,7 @@ describe('describeHistoryEntry', () => {
   });
 
   it('describes confirmation', () => {
-    expect(texts('requestConfirmation')).toEqual(['An Assignment was asked to confirm.']);
+    expect(texts('requestConfirmation')).toEqual(['A turn was asked to confirm.']);
     expect(texts('confirm')).toEqual(['Cal confirmed Sound on Sun, Dec 6.']);
     expect(first('confirm').tone).toBe('ok');
   });
@@ -136,8 +136,8 @@ describe('describeHistoryEntry', () => {
   it('describes Skip Dates and Time Off', () => {
     expect(texts('addSkipDate')).toEqual(['Ben marked Sun, Jan 3 as a day off. Turns move forward one date.']);
     expect(texts('removeSkipDate')).toEqual(['You removed the day off on Sun, Jan 3. The turns are back as they were.']);
-    expect(texts('addTimeOff')).toEqual(['Cal added Time Off (Dec 26 – Dec 27).']);
-    expect(texts('removeTimeOff')).toEqual(['Cal removed Time Off.']);
+    expect(texts('addTimeOff')).toEqual(['Cal added dates off (Dec 26 – Dec 27).']);
+    expect(texts('removeTimeOff')).toEqual(['Cal removed dates off.']);
   });
 
   it('describes membership', () => {
@@ -156,7 +156,7 @@ describe('describeHistoryEntry', () => {
 
   it('describes Responsibilities and Rotations', () => {
     expect(texts('addResponsibility')).toEqual(['You added the job Host.']);
-    expect(texts('editResponsibility')).toEqual(['You changed Host: set it to 2 people per Event and turned on confirmation.']);
+    expect(texts('editResponsibility')).toEqual(['You changed Host: set it to 2 people per date and turned on confirmation.']);
     expect(texts('setPrimaryResponsibility')).toEqual([
       "You made Sound the group's main job.",
       "You cleared the group's main job.",
@@ -171,7 +171,7 @@ describe('describeHistoryEntry', () => {
     expect(texts('addEventSeries')).toEqual(['You added dates for Saturday prep (1 date).']);
     expect(texts('editEventSeries')).toEqual(['You changed when Prep happens.']);
     expect(texts('removeEventSeries')).toEqual(['You removed the dates for Prep.']);
-    expect(texts('removeEvent')).toEqual(['You removed the Event.']);
+    expect(texts('removeEvent')).toEqual(['You removed the date.']);
   });
 
   it('describes settings and swapped turns being taken', () => {
@@ -192,7 +192,7 @@ describe('describeHistoryEntry', () => {
       changes: [],
       makeUpTurns: [],
     };
-    expect(describeHistoryEntry(entry, ctx)).toEqual({ text: '1 new Event added to the schedule.', detail: null, tone: 'neutral' });
+    expect(describeHistoryEntry(entry, ctx)).toEqual({ text: '1 new date added to the schedule.', detail: null, tone: 'neutral' });
     const odd = { ...entry, cause: { type: 'somethingNew' } as unknown as Cause };
     expect(describeHistoryEntry(odd, ctx).text).toBe('The schedule changed.');
   });
@@ -200,7 +200,7 @@ describe('describeHistoryEntry', () => {
   it('lists newest first', () => {
     const list = historyLines(b.history, ctx);
     expect(list[0].text).toBe('You changed how covers work.');
-    expect(list[list.length - 1].text).toBe('You added 8 Events.');
+    expect(list[list.length - 1].text).toBe('You added 8 dates.');
   });
 });
 
@@ -217,7 +217,7 @@ describe('one Assignment\'s history', () => {
       "You can't make it. Needs cover",
       'Covered by Ben',
     ]);
-    expect(lines[0].detail).toBe('You added 8 Events.');
+    expect(lines[0].detail).toBe('You added 8 dates.');
     expect(lines[2].detail).toBe("Ben's covering for you on Nov 22. You'll take Ben's next turn on Nov 29.");
     expect(lines.map((l) => l.tone)).toEqual(['neutral', 'bad', 'info']);
   });

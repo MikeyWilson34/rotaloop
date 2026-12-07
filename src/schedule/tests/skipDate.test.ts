@@ -15,9 +15,9 @@ describe('Skip Date reason', () => {
 
   it('writes the Skip Date card sentence', () => {
     expect(skipDateText({ markedBy: 'Ben', reason: 'Holiday: Building closed.' })).toBe(
-      'No one needed. Holiday: Building closed. Marked by Ben. Turns move forward one Event.',
+      'No one needed. Holiday: Building closed. Marked by Ben. Turns move forward one date.',
     );
-    expect(skipDateText({ markedBy: null, reason: null })).toBe('No one needed. Turns move forward one Event.');
+    expect(skipDateText({ markedBy: null, reason: null })).toBe('No one needed. Turns move forward one date.');
   });
 
   it('carries the reason into the Event view', () => {

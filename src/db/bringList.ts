@@ -260,11 +260,11 @@ export function lastTimeItems(state: GroupState, items: BringItem[], eventId: st
   return best ? itemsOf(items, best.eventId, responsibilityId) : null;
 }
 
-/** "4 on the bring list · 1 open", or null for an empty list. */
-export function bringSummary(items: BringItem[], units: BringUnit[]): string | null {
-  if (items.length === 0) return null;
+/** "4 contributions · 1 still needed", "1 contribution", or "Nothing asked for yet". */
+export function bringSummary(items: BringItem[], units: BringUnit[]): string {
+  if (items.length === 0) return 'Nothing asked for yet';
   const open = items.filter((i) => !itemUnit(i, units)).length;
-  return `${items.length} on the bring list${open ? ` · ${open} open` : ''}`;
+  return `${items.length} ${items.length === 1 ? 'contribution' : 'contributions'}${open ? ` · ${open} still needed` : ''}`;
 }
 
 // ---------------------------------------------------------------------------

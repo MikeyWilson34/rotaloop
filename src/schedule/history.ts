@@ -38,7 +38,7 @@ export type HistoryTone = 'ok' | 'bad' | 'info' | 'warn' | 'neutral';
 export type HistoryLine = {
   /** One sentence: what happened and who did it. */
   text: string;
-  /** What it did to the schedule, e.g. "3 Assignments changed.", or null. */
+  /** What it did to the schedule, e.g. "3 turns changed.", or null. */
   detail: string | null;
   tone: HistoryTone;
 };
@@ -81,7 +81,7 @@ function assignmentIn(entry: HistoryEntry, ctx: HistoryContext, assignmentId: st
 }
 
 function assignmentPhrase(ctx: HistoryContext, a: Assignment | null): string {
-  if (!a) return 'an Assignment';
+  if (!a) return 'a turn';
   return `${responsibilityName(ctx, a.responsibilityId)}${onDate(eventDate(ctx, a.eventId))}`;
 }
 
@@ -101,9 +101,9 @@ function settingPhrases(settings: Partial<GroupSettings>): string[] {
   if (settings.coveragePolicy || settings.replacementDuty || settings.replacementDeadlineMs !== undefined) {
     out.push('how covers work');
   }
-  if (settings.timeOffHandling) out.push(`Time Off handling to ${TIME_OFF[settings.timeOffHandling]}`);
+  if (settings.timeOffHandling) out.push(`dates off handling to ${TIME_OFF[settings.timeOffHandling]}`);
   if (settings.allowDoubling !== undefined) {
-    out.push(settings.allowDoubling ? 'one person to hold two seats at an Event' : 'one seat per person per Event');
+    out.push(settings.allowDoubling ? 'one person to hold two seats on one date' : 'one seat per person per date');
   }
   return out;
 }
@@ -141,12 +141,12 @@ function causeText(entry: HistoryEntry, ctx: HistoryContext): { text: string; to
     case 'addEvents': {
       const n = cause.events.length;
       return entry.actorId === null
-        ? { text: `${plural(n, 'new Event')} added to the schedule.`, tone: 'neutral' }
-        : { text: `${actor} added ${plural(n, 'Event')}.`, tone: 'neutral' };
+        ? { text: `${plural(n, 'new date')} added to the schedule.`, tone: 'neutral' }
+        : { text: `${actor} added ${plural(n, 'date')}.`, tone: 'neutral' };
     }
     case 'addSkipDate':
       return {
-        text: `${actor} marked ${eventDate(ctx, cause.eventId) ?? 'an Event'} as a day off${skipReasonPhrase(cause.reason)}. Turns move forward one date.`,
+        text: `${actor} marked ${eventDate(ctx, cause.eventId) ?? 'a date'} as a day off${skipReasonPhrase(cause.reason)}. Turns move forward one date.`,
         tone: 'neutral',
       };
     case 'removeSkipDate':
@@ -160,16 +160,16 @@ function causeText(entry: HistoryEntry, ctx: HistoryContext): { text: string; to
       const to = formatMonthDay(dateIn(new Date(Date.parse(endsAt) - 1).toISOString(), ctx.timeZone));
       const range = from === to ? from : `${from} – ${to}`;
       const whose = self(memberId) ? '' : ` for ${nameOf(ctx, memberId)}`;
-      return { text: `${actor} added Time Off${whose} (${range}${repeatPhrase(cause.timeOff.repeatEveryWeeks)}).`, tone: 'neutral' };
+      return { text: `${actor} added dates off${whose} (${range}${repeatPhrase(cause.timeOff.repeatEveryWeeks)}).`, tone: 'neutral' };
     }
     case 'removeTimeOff': {
       const off = ctx.state.timeOff.find((t) => t.id === cause.timeOffId);
       const whose = off && !self(off.memberId) ? ` for ${nameOf(ctx, off.memberId)}` : '';
-      return { text: `${actor} removed Time Off${whose}.`, tone: 'neutral' };
+      return { text: `${actor} removed dates off${whose}.`, tone: 'neutral' };
     }
     case 'requestConfirmation': {
       const n = cause.assignmentIds.length;
-      return { text: `${n === 1 ? 'An Assignment was' : `${n} Assignments were`} asked to confirm.`, tone: 'warn' };
+      return { text: `${n === 1 ? 'A turn was' : `${n} turns were`} asked to confirm.`, tone: 'warn' };
     }
     case 'confirm': {
       const a = assignmentIn(entry, ctx, cause.assignmentId);
@@ -276,7 +276,7 @@ function causeText(entry: HistoryEntry, ctx: HistoryContext): { text: string; to
       const parts: string[] = [];
       if (changes.name !== undefined) parts.push(`renamed it ${changes.name}`);
       if (changes.headcount !== undefined) {
-        parts.push(`set it to ${changes.headcount} ${changes.headcount === 1 ? 'person' : 'people'} per Event`);
+        parts.push(`set it to ${changes.headcount} ${changes.headcount === 1 ? 'person' : 'people'} per date`);
       }
       if (changes.requiresConfirmation !== undefined) {
         parts.push(changes.requiresConfirmation ? 'turned on confirmation' : 'turned off confirmation');
@@ -317,7 +317,7 @@ function causeText(entry: HistoryEntry, ctx: HistoryContext): { text: string; to
     case 'removeEventSeries':
       return { text: `${actor} removed the dates for ${seriesName(ctx, cause.seriesId)}.`, tone: 'warn' };
     case 'removeEvent':
-      return { text: `${actor} removed the Event${onDate(eventDate(ctx, cause.eventId))}.`, tone: 'warn' };
+      return { text: `${actor} removed the date${onDate(eventDate(ctx, cause.eventId))}.`, tone: 'warn' };
     case 'makeUpTurnPaid': {
       const turn = ctx.state.makeUpTurns.find((t) => t.id === cause.makeUpTurnId);
       if (!turn) return { text: 'A swapped turn was taken.', tone: 'ok' };
@@ -333,7 +333,7 @@ function causeText(entry: HistoryEntry, ctx: HistoryContext): { text: string; to
 
 /** First names in the group's order, as households are named ("Mikey & Sarah"). */
 function firstNames(ctx: HistoryContext, ids: MemberId[]): string {
-  const known = ctx.state.members.filter((m) => ids.includes(m.id)).map((m) => m.name.trim().split(/s+/)[0] || m.name);
+  const known = ctx.state.members.filter((m) => ids.includes(m.id)).map((m) => m.name.trim().split(/\s+/)[0] || m.name);
   return joinNames(known.length ? known : ['someone']);
 }
 
@@ -480,7 +480,7 @@ export function describeHistoryEntry(entry: HistoryEntry, ctx: HistoryContext): 
   const details = COVER_CAUSES.has(entry.cause.type) && coverSentence(entry, ctx) ? [] : makeUpTurnText(ctx, entry.makeUpTurns);
   const n = entry.changes.length;
   if (n > 0 && !SINGLE_ASSIGNMENT.has(entry.cause.type) && entry.cause.type !== 'makeUpTurnPaid') {
-    details.unshift(`${plural(n, 'Assignment')} changed.`);
+    details.unshift(`${plural(n, 'turn')} changed.`);
   }
   return { text, detail: details.length ? details.join(' ') : null, tone };
 }
@@ -536,7 +536,7 @@ export function describeAssignmentChange(change: AssignmentChange, ctx: HistoryC
     const to = eventDate(ctx, after.eventId);
     const sameDay = from && from === to ? sameDayMove(ctx, before.eventId, after.eventId) : null;
     if (sameDay) return { text: sameDay, tone: 'warn' };
-    return { text: from && to ? `Moved from ${from} to ${to}` : to ? `Moved to ${to}` : 'Moved to another Event', tone: 'warn' };
+    return { text: from && to ? `Moved from ${from} to ${to}` : to ? `Moved to ${to}` : 'Moved to another date', tone: 'warn' };
   }
   const coverBefore = before.coverageRequest?.cover ?? null;
   const coverAfter = after.coverageRequest?.cover ?? null;
@@ -560,7 +560,7 @@ export function describeAssignmentChange(change: AssignmentChange, ctx: HistoryC
   if (before.confirmation !== after.confirmation) {
     if (after.confirmation === 'confirmed') return { text: `Confirmed by ${object(nameOf(ctx, after.memberId))}`, tone: 'ok' };
     if (after.confirmation === 'requested') return { text: `${nameOf(ctx, after.memberId)} asked to confirm`, tone: 'warn' };
-    if (after.confirmation === 'notYetRequested') return { text: 'Confirmation will be asked for closer to the Event', tone: 'neutral' };
+    if (after.confirmation === 'notYetRequested') return { text: 'Confirmation will be asked for closer to the date', tone: 'neutral' };
     return { text: 'No confirmation needed', tone: 'neutral' };
   }
   return { text: 'Updated', tone: 'neutral' };

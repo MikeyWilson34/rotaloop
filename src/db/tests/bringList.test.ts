@@ -129,9 +129,9 @@ describe('who brings it', () => {
 
   it('summarises a list', () => {
     const units = bringUnits(dinner(), households());
-    expect(bringSummary([], units)).toBeNull();
-    expect(bringSummary([item({ toHouseholdId: H1 }), item()], units)).toBe('2 on the bring list · 1 open');
-    expect(bringSummary([item({ toMemberId: 'carol' })], units)).toBe('1 on the bring list');
+    expect(bringSummary([], units)).toBe('Nothing asked for yet');
+    expect(bringSummary([item({ toHouseholdId: H1 }), item()], units)).toBe('2 contributions · 1 still needed');
+    expect(bringSummary([item({ toMemberId: 'carol' })], units)).toBe('1 contribution');
   });
 });
 

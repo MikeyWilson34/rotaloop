@@ -78,7 +78,7 @@ export default function AssignmentScreen() {
         <ChevronLeft size={26} color={colors.text} strokeWidth={1.75} />
       </Pressable>
       <Text accessibilityRole="header" style={{ flex: 1, textAlign: 'center', fontFamily: fonts.extrabold, fontSize: 17 }}>
-        Assignment
+        Turn
       </Text>
       <View style={{ width: minTapTarget }} />
     </View>
@@ -101,7 +101,7 @@ export default function AssignmentScreen() {
   } else if (!found) {
     body = (
       <View style={{ gap: space.md }}>
-        <Notice tone="info">{"This Assignment isn't on the schedule anymore. The schedule may have changed."}</Notice>
+        <Notice tone="info">{"This turn isn't on the schedule anymore. The schedule may have changed."}</Notice>
         <Button label="Back to Home" variant="secondary" onPress={() => router.replace('/')} />
       </View>
     );
@@ -177,7 +177,7 @@ export default function AssignmentScreen() {
 
         <View style={{ gap: space.md }}>
           <Text variant="title3" accessibilityRole="header">
-            Also at this Event
+            Also on this date
           </Text>
           <View
             style={{
@@ -286,7 +286,7 @@ function OtherRow({ slot, first }: { slot: SlotView; first: boolean }) {
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={`${slot.responsibilityName}: ${slot.whoLabel}`}
-      accessibilityHint="Opens the Assignment"
+      accessibilityHint="Opens the turn"
       onPress={() => openAssignment(slot.groupId, slot.assignmentId)}
       style={({ pressed }) => ({
         flexDirection: 'row',

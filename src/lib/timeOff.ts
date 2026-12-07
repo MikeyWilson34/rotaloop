@@ -42,7 +42,7 @@ export function useMyGroupStates(): Loadable<TimeOffGroup[]> {
 /** A plain-language message for a refused Time Off or Skip Date command. */
 export function timeOffMessage(reason: string, action: GroupAction): string {
   if (reason === 'notPermitted' && (action === 'addTimeOff' || action === 'removeTimeOff')) {
-    return 'You can only change your own Time Off.';
+    return 'You can only change your own dates off.';
   }
   return groupCommandMessage(reason, action);
 }

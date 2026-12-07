@@ -195,10 +195,10 @@ function promptItem(
   const when = bringWhen(date, dateIn(now, zone));
   const content =
     variant === 'followUp'
-      ? { title: 'The bring list is still empty', body: `${d.jobName} is ${when} and the bring list is still empty. Hand it out now?` }
+      ? { title: 'Nothing asked for yet', body: `${d.jobName} is ${when} and nobody's been asked to bring anything yet. Ask for contributions now?` }
       : variant === 'newHost'
-        ? { title: `You're now hosting ${d.jobName}`, body: `You're now hosting ${d.jobName} on ${formatDayShort(date)}. Hand out the bring list.` }
-        : { title: `You're hosting ${d.jobName}`, body: `You're hosting ${d.jobName} ${when}. Hand out the bring list.` };
+        ? { title: `You're now hosting ${d.jobName}`, body: `You're now hosting ${d.jobName} on ${formatDayShort(date)}. Ask for contributions.` }
+        : { title: `You're hosting ${d.jobName}`, body: `You're hosting ${d.jobName} ${when}. Ask for contributions.` };
   // One prompt per person and date, whichever way it went out; the follow-up has its own key.
   const offsetKey = variant === 'followUp' ? 'followUp' : 'prompt';
   return {
