@@ -8,7 +8,9 @@ import { markActivitySeen, useActivityFeed } from '@/activity/data';
 import {
   ACTIVITY_FILTERS,
   activityItems,
+  bringActivityItems,
   filterActivity,
+  mergeActivity,
   groupActivityByDay,
   parseActivityFilter,
   type ActivityFilter,
@@ -58,10 +60,12 @@ export default function ActivityScreen() {
 
   const viewerTimeZone = feed.schedule?.viewerTimeZone ?? deviceTimeZone();
   const now = useMemo(() => new Date().toISOString(), [feed.entries]); // eslint-disable-line react-hooks/exhaustive-deps
-  const items = useMemo(
-    () => activityItems(feed.entries, feed.schedule?.groups ?? [], { now, viewerTimeZone, lastSeenAt: visitSeen ?? null }),
-    [feed.entries, feed.schedule, now, viewerTimeZone, visitSeen],
-  );
+  const items = useMemo(() => {
+    const ctx = { now, viewerTimeZone, lastSeenAt: visitSeen ?? null };
+    const groups = feed.schedule?.groups ?? [];
+    // Schedule history, plus Bring list lines (family dinner ticket 05).
+    return mergeActivity(activityItems(feed.entries, groups, ctx), bringActivityItems(feed.bring.entries, groups, feed.bring.households, ctx));
+  }, [feed.entries, feed.bring, feed.schedule, now, viewerTimeZone, visitSeen]);
   const sections = useMemo(() => groupActivityByDay(filterActivity(items, filter), now, viewerTimeZone), [items, filter, now, viewerTimeZone]);
 
   function back() {

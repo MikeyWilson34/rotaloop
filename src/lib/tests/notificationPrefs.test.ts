@@ -52,3 +52,14 @@ describe('admin alert lead time', () => {
     expect(alertLeadLabel(5 * 86_400_000)).toBe('5 days before');
   });
 });
+
+describe('Bring list reminder (family dinner ticket 05)', () => {
+  it('offers 2 weeks / 1 week / 3 days / 1 day, defaulting to a week', async () => {
+    const { BRING_REMINDER_OPTIONS, bringReminderDays } = await import('../notificationPrefs');
+    expect(BRING_REMINDER_OPTIONS.map((o) => o.label)).toEqual(['2 weeks before', '1 week before', '3 days before', '1 day before']);
+    expect(bringReminderDays({ bring_reminder_days: 14 })).toBe(14);
+    expect(bringReminderDays({ bring_reminder_days: 5 })).toBe(7);
+    expect(bringReminderDays({})).toBe(7);
+    expect(bringReminderDays(null)).toBe(7);
+  });
+});

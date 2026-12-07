@@ -8,11 +8,8 @@ import { addedNote, bringSectionView, type BringItemView } from '@/lib/bringView
 
 import { EMPTY_DRAFT, type BringDraft } from './BringList';
 
-/**
- * Pushes go out for given items only once ticket 05 ships; until then the add field doesn't
- * promise "Carol gets a notification now."
- */
-export const BRING_PUSHES_LIVE = false;
+/** Given items are pushed to the people they go to (ticket 05), so the add field says "Carol gets a notification now." */
+export const BRING_PUSHES_LIVE = true;
 
 /** The state and actions behind one date's Bring list section and its Edit item sheet. */
 export function useBringList({

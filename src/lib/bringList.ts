@@ -70,3 +70,34 @@ export async function runBringCommand(groupId: string, command: BringCommand): P
   const result = await invokeGroupCommand({ action: 'bringList', groupId, command });
   return result.ok ? null : groupCommandMessage(result.reason, 'bringList');
 }
+
+/**
+ * Whether any of the person's Groups has a Job with a Bring list on (Me shows "Bring list
+ * reminder" only then). RLS keeps the query to their Groups; any error (a server without Bring
+ * lists) counts as none. Checked again whenever the screen comes into focus.
+ */
+export function useHasBringList(userId: string | null): boolean {
+  const [has, setHas] = useState(false);
+  useFocusEffect(
+    useCallback(() => {
+      if (!userId) return;
+      let live = true;
+      const query = supabase.from('responsibilities').select('id').is('removed_at', null) as unknown as {
+        eq(column: string, value: boolean): { limit(n: number): PromiseLike<{ data: unknown[] | null; error: unknown }> };
+      };
+      query
+        .eq('bring_list', true)
+        .limit(1)
+        .then(
+          ({ data, error }) => {
+            if (live) setHas(!error && (data?.length ?? 0) > 0);
+          },
+          () => undefined,
+        );
+      return () => {
+        live = false;
+      };
+    }, [userId]),
+  );
+  return has;
+}

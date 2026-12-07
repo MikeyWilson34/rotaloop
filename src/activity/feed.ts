@@ -8,14 +8,16 @@
  */
 import type { Instant, MemberId } from '../engine/types';
 import { dateIn, daysBetween, formatDayShort, formatMonthDay, formatTimeIn } from '../schedule/format';
-import { describeHistoryEntry, type HistoryRecord, type HistoryTone } from '../schedule/history';
+import type { BringData } from '../db/bringList';
+import { describeBringLog, describeHistoryEntry, type BringLogRecord, type HistoryRecord, type HistoryTone } from '../schedule/history';
 import { weekStart, type ScheduleGroup } from '../schedule/views';
 
 /** One `schedule_history` row with the Group it belongs to. */
 export type FeedEntry = HistoryRecord & { groupId: string };
 
-export type ActivityKind = 'coverage' | 'confirm' | 'change';
-export type ActivityFilter = 'all' | ActivityKind;
+/** `bring`: a Bring list line, shown under "All" only. */
+export type ActivityKind = 'coverage' | 'confirm' | 'change' | 'bring';
+export type ActivityFilter = 'all' | Exclude<ActivityKind, 'bring'>;
 
 export const ACTIVITY_FILTERS: { value: ActivityFilter; label: string }[] = [
   { value: 'all', label: 'All' },
@@ -39,7 +41,9 @@ export type ActivityIcon =
   | 'calendar'
   | 'shield'
   | 'undo'
-  | 'activity';
+  | 'activity'
+  /** A Bring list change (family dinner ticket 05). */
+  | 'list';
 
 const COVERAGE = new Set(['decline', 'cover', 'markCovered', 'makeUpTurnPaid', 'withdrawDecline']);
 const CONFIRM = new Set(['confirm', 'requestConfirmation']);
@@ -261,4 +265,62 @@ export function laterOf(a: Instant | null, b: Instant | null): Instant | null {
   if (!a) return b;
   if (!b) return a;
   return Date.parse(a) >= Date.parse(b) ? a : b;
+}
+
+// ---------------------------------------------------------------------------
+// Bring list lines (family dinner ticket 05)
+
+/** One `bring_item_log` row with its Group. */
+export type BringFeedEntry = BringLogRecord & { groupId: string };
+
+/**
+ * Bring list changes as feed items, for the viewer (`describeBringLog` decides who sees what).
+ * They show under "All" only: they aren't schedule changes. `bring` gives each Group's
+ * households (the light schedule load doesn't carry them).
+ */
+export function bringActivityItems(
+  entries: BringFeedEntry[],
+  groups: ScheduleGroup[],
+  bring: ReadonlyMap<string, Pick<BringData, 'households' | 'memberHousehold'>>,
+  ctx: ActivityContext,
+): ActivityItem[] {
+  const byId = new Map(groups.map((g) => [g.id, g]));
+  const today = dateIn(ctx.now, ctx.viewerTimeZone);
+  const out: ActivityItem[] = [];
+  for (const entry of entries) {
+    const group = byId.get(entry.groupId);
+    if (!group) continue;
+    const line = describeBringLog(entry, {
+      state: group.state,
+      myMemberId: group.myMemberId,
+      timeZone: ctx.viewerTimeZone,
+      bring: bring.get(group.id),
+    });
+    if (!line) continue;
+    const date = dateIn(entry.at, ctx.viewerTimeZone);
+    const time = timeLabel(entry.at, date, today, ctx.viewerTimeZone);
+    const seat = group.state.assignments.find((a) => a.eventId === entry.eventId && a.responsibilityId === entry.responsibilityId);
+    out.push({
+      key: `${group.id}:bring:${entry.id}`,
+      groupId: group.id,
+      groupName: group.name,
+      at: entry.at,
+      date,
+      text: line.text,
+      detail: null,
+      tone: line.tone,
+      icon: 'list',
+      kind: 'bring',
+      meta: `${group.name} · ${time}`,
+      time,
+      unread: isUnread(entry, ctx.lastSeenAt, group.myMemberId),
+      target: seat ? { kind: 'assignment', groupId: group.id, assignmentId: seat.id } : { kind: 'group', groupId: group.id },
+    });
+  }
+  return out;
+}
+
+/** Schedule history and Bring list lines together, newest first. */
+export function mergeActivity(a: ActivityItem[], b: ActivityItem[]): ActivityItem[] {
+  return [...a, ...b].sort((x, y) => Date.parse(y.at) - Date.parse(x.at) || y.key.localeCompare(x.key, undefined, { numeric: true }));
 }

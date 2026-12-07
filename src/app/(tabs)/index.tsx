@@ -28,6 +28,7 @@ import {
   type TurnView,
 } from '@/home/home';
 import { runGroupCommand } from '@/lib/groupCommand';
+import { bringReminderDays } from '@/lib/notificationPrefs';
 import { groupCommandMessage } from '@/lib/groupErrors';
 import { deviceTimeZone } from '@/lib/groupViews';
 import { answeredMessage } from '@/schedule/headcount';
@@ -61,7 +62,8 @@ export default function HomeScreen() {
   const viewerTimeZone = data?.viewerTimeZone ?? deviceTimeZone();
   // What's "this week" depends on the time: recomputed with every load.
   const now = useMemo(() => new Date().toISOString(), [data]); // eslint-disable-line react-hooks/exhaustive-deps
-  const ctx: HomeContext = useMemo(() => ({ now, viewerTimeZone }), [now, viewerTimeZone]);
+  const bringDays = bringReminderDays(profile);
+  const ctx: HomeContext = useMemo(() => ({ now, viewerTimeZone, bringReminderDays: bringDays }), [now, viewerTimeZone, bringDays]);
   const groups = useMemo(() => data?.groups ?? [], [data]);
   const week = useMemo(() => homeWeek(groups, ctx, { canWithdraw: CAN_WITHDRAW_DECLINE }), [groups, ctx]);
   const cards = useMemo(() => groupCards(groups, ctx), [groups, ctx]);
@@ -129,6 +131,10 @@ export default function HomeScreen() {
           { type: 'withdrawDecline', assignmentId: item.assignmentId },
           successMessage('withdrawDecline', item.responsibilityName, item.date),
         );
+        return;
+      case 'handOut':
+        // The date, with the Bring list's item field focused.
+        router.push({ pathname: '/assignment/[groupId]/[assignmentId]', params: { groupId: item.groupId, assignmentId: item.assignmentId, bring: '1' } });
         return;
       case 'cover':
       case 'markCovered':

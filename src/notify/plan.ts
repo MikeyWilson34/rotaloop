@@ -72,6 +72,8 @@ export interface NotifyProfile {
   reminderTime: string;
   timeZone: string;
   adminAlertLeadTimeMs: number;
+  /** Bring list prompt lead in days: 14, 7 (default), 3 or 1 (family dinner ticket 05). */
+  bringReminderDays?: number;
 }
 
 export type ProfileLookup = ReadonlyMap<string, NotifyProfile>;
@@ -94,7 +96,11 @@ export type NotificationKind =
   | 'replacementDuty'
   | 'adminAlert'
   /** Someone deleted the Group (feedback-2 ticket 08). */
-  | 'groupDeleted';
+  | 'groupDeleted'
+  /** A Bring list item given to you, given back to you as host, or claimed for your household (ticket 05). */
+  | 'bringItem'
+  /** "Hand out the bring list": the host prompt and its follow-up (ticket 05). */
+  | 'bringPrompt';
 
 /** One planned notification for one person (a row of `notification_log`). */
 export interface NotificationItem {
@@ -670,6 +676,8 @@ const PRIORITY: NotificationKind[] = [
   'confirmationRequested',
   'covered',
   'scheduleChange',
+  'bringItem',
+  'bringPrompt',
   'reminder',
 ];
 

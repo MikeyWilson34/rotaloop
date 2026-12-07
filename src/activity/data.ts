@@ -5,13 +5,16 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
+import type { BringData } from '../db/bringList';
 import { toInstant } from '../db/groupRows';
 import type { AssignmentChange, Cause, Instant, MakeUpTurnChange } from '../engine';
+import { fetchBringData } from '../lib/bringList';
 import { useRealtimeChanges } from '../lib/realtime';
 import { useMySchedule, type MySchedule } from '../lib/schedule';
 import { useSession } from '../lib/session';
 import { supabase } from '../lib/supabase';
-import { newestAt, unreadCount, type FeedEntry } from './feed';
+import { bringLogFromRow, type BringLogRow } from '../schedule/history';
+import { newestAt, unreadCount, type BringFeedEntry, type FeedEntry } from './feed';
 import { lastSeenStore, useLastSeen } from './lastSeen';
 
 export const ACTIVITY_PAGE_SIZE = 30;
@@ -85,11 +88,45 @@ export function useHistoryRealtime(name: string | null, groupIds: string[], onIn
 }
 
 // ---------------------------------------------------------------------------
+// Bring list changes (family dinner ticket 05)
+
+/** Bring list lines loaded with Activity: the newest this many changes across the Groups. */
+export const BRING_FEED_LIMIT = 100;
+
+/**
+ * The newest Bring list changes of the Groups (`bring_item_log`, RLS: Members only), with each
+ * Group's households for naming them. Never fails Activity: a server without Bring lists has none.
+ */
+export async function fetchBringFeed(
+  groupIds: string[],
+): Promise<{ entries: BringFeedEntry[]; households: Map<string, Pick<BringData, 'households' | 'memberHousehold'>> }> {
+  const empty = { entries: [], households: new Map() };
+  if (groupIds.length === 0) return empty;
+  try {
+    const [log, bring] = await Promise.all([
+      supabase
+        .from('bring_item_log' as never)
+        .select('id, group_id, item_id, event_id, responsibility_id, kind, item_text, to_household_id, to_member_id, from_household_id, from_member_id, actor_id, at')
+        .in('group_id', groupIds)
+        .order('id', { ascending: false })
+        .limit(BRING_FEED_LIMIT),
+      fetchBringData(groupIds),
+    ]);
+    if (log.error) return empty;
+    return { entries: ((log.data ?? []) as unknown as BringLogRow[]).map(bringLogFromRow), households: bring };
+  } catch {
+    return empty;
+  }
+}
+
+// ---------------------------------------------------------------------------
 // The Activity tab
 
 export type ActivityFeed = {
   schedule: MySchedule | null;
   entries: FeedEntry[];
+  /** Bring list changes (newest BRING_FEED_LIMIT) and each Group's households. */
+  bring: Awaited<ReturnType<typeof fetchBringFeed>>;
   loading: boolean;
   error: string | null;
   hasMore: boolean;
@@ -112,6 +149,7 @@ export function useActivityFeed(): ActivityFeed {
   const groupIds = useMemo(() => (schedule.data?.groups ?? []).map((g) => g.id).sort(), [schedule.data]);
   const idsKey = groupIds.join(',');
   const [entries, setEntries] = useState<FeedEntry[] | null>(null);
+  const [bring, setBring] = useState<ActivityFeed['bring']>({ entries: [], households: new Map() });
   const [next, setNext] = useState<FeedCursor | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -123,8 +161,10 @@ export function useActivityFeed(): ActivityFeed {
     async (replace: boolean) => {
       const id = ++run.current;
       try {
-        const page = await fetchFeed(idsKey ? idsKey.split(',') : []);
+        const ids = idsKey ? idsKey.split(',') : [];
+        const [page, bringFeed] = await Promise.all([fetchFeed(ids), fetchBringFeed(ids)]);
         if (id !== run.current) return;
+        setBring(bringFeed);
         setEntries((old) => (replace || !old ? page.entries : merge(page.entries, old)));
         if (replace) setNext(page.next);
         setError(null);
@@ -165,6 +205,7 @@ export function useActivityFeed(): ActivityFeed {
   return {
     schedule: schedule.data,
     entries: entries ?? [],
+    bring,
     loading: schedule.loading || (!noGroups && entries === null && !error && !schedule.error),
     error: schedule.error ?? error,
     hasMore: next !== null,

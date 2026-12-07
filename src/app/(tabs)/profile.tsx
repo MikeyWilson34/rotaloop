@@ -21,7 +21,8 @@ import {
   TextField,
 } from '@/components/ui';
 import { APP_NAME } from '@/config/app';
-import { REMINDER_TIME_OPTIONS, formatTime, normalizeTime } from '@/lib/notificationPrefs';
+import { useHasBringList } from '@/lib/bringList';
+import { BRING_REMINDER_OPTIONS, REMINDER_TIME_OPTIONS, bringReminderDays, formatTime, normalizeTime } from '@/lib/notificationPrefs';
 import { disablePushNotifications, enablePushNotifications, PUSH_PLATFORM } from '@/lib/push';
 import { blockedHint, canTogglePush, INSTALL_HINT, pushStatusText, shownPushStatus } from '@/lib/pushStatus';
 import { useProfile, useSession, type ProfilePatch } from '@/lib/session';
@@ -198,6 +199,8 @@ export default function MeScreen() {
   }
 
   const reminderTime = normalizeTime(profile.reminder_time);
+  const hasBringList = useHasBringList(session?.user.id ?? null);
+  const bringDays = bringReminderDays(profile);
   const pushStatus = push.status === null ? null : shownPushStatus(push.status, profile.push_enabled);
   const name = profile.display_name || 'Add your name';
 
@@ -316,6 +319,24 @@ export default function MeScreen() {
             ))}
           </ChipGroup>
         </Section>
+
+        {hasBringList ? (
+          <Section label="Bring list reminder">
+            <ChipGroup>
+              {BRING_REMINDER_OPTIONS.map((option) => (
+                <Chip
+                  key={option.days}
+                  label={option.label}
+                  selected={bringDays === option.days}
+                  onPress={() => save({ bring_reminder_days: option.days })}
+                />
+              ))}
+            </ChipGroup>
+            <Text variant="caption" color="textSecondary">
+              {"When you're hosting, we'll remind you to hand out the bring list, at your reminder time."}
+            </Text>
+          </Section>
+        ) : null}
 
         <DatesOff />
 
