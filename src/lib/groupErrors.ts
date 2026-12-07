@@ -46,6 +46,8 @@ export type GroupAction =
   | 'mergeStandIn'
   /** Deleting the whole group (feedback-2 ticket 08). */
   | 'deleteGroup'
+  /** Anything on a bring list, or a job's Bring list switch (family dinner ticket 04). */
+  | 'bringList'
   | 'other';
 
 /**
@@ -121,6 +123,13 @@ const ASSIGNMENT: Partial<Record<GroupAction, Partial<Record<string, string>>>> 
   mergeStandIn: {
     notFound: 'They already joined or left the group. Pull down to refresh.',
     invalid: 'Pick someone who is on the app.',
+  },
+  bringList: {
+    alreadyTaken: 'Someone else just said they’ll bring that.',
+    notFound: 'That item or date isn’t there anymore. Pull down to refresh.',
+    invalid: 'Keep the item short (up to 80 characters), then try again.',
+    eventHasPassed: 'That date has already started, so its bring list can’t change.',
+    conflict: 'Someone was changing the list at the same moment. Please try again.',
   },
   markCovered: {
     notPermitted: 'Only people in this group can say who is covering.',

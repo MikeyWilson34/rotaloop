@@ -40,6 +40,18 @@ _Avoid_: Attendance event, RSVP
 The Yes / No question a Headcount job asks each Member before each date. No answer yet counts as "no reply".
 _Avoid_: RSVP, attendance, confirm
 
+**Bring list**:
+A Job's option (Edit job → More options, off by default, only for Jobs that take turns): each date of the Job gets a list of what people should bring. It belongs to the date, so it stays when the Turn is covered or swapped, and the new hosts see it. Any Member may change it (ADR 0006); the screen is written for the hosts (ADR 0011).
+_Avoid_: Potluck, sign-up, task list
+
+**Hosts**:
+Whoever has the Turn of a date of a Job with a Bring list: the Household when the Job's Turns go to each household, else the person. Home says "You're hosting" only for these Jobs.
+_Avoid_: Owner, organizer
+
+**Item**:
+One line on a Bring list ("Salad"), given to a Household, to a person on their own, or to **Anyone** (open). Its text is shown as typed. "I'll bring it" takes an open item for your Household (the first tap wins); "Can't bring it" makes it Anyone again. "Start from last time" copies the Job's last list onto an empty date, all to Anyone. Home shows "Bring: Salad, Rolls" for yours and "Still needed: Ice" for open ones in the next 7 days.
+_Avoid_: Task, assignment, chore, dish
+
 **Can't make it**:
 A Member saying they can't do one of their Turns. The Group is asked for someone to Cover it.
 _Avoid_: Decline, cancel, drop out
@@ -94,6 +106,9 @@ Handing a Stand-in's future Turns, Covers, Swaps and Dates off to the real Membe
 
 **Household lead** (no UI word):
 The Household's first active Member in the Group's order. In a Job whose Turns go to each household, the Household's place, Turns, Covers and Swaps are stored under the lead and shared by everyone in it (`turnHolder`, `sharers`; ADR 0010). The app always shows the Household's name.
+
+**Bring item** (Item), **bring item log** (no UI word):
+`public.bring_items` rows keyed to an Event and Responsibility (one date of one Job), with `to_household_id` / `to_member_id` (both null: Anyone). The log (`public.bring_item_log`: given, claimed, givenBack, taken) is what notifications read (ADR 0011).
 
 **Guest Cover** (Outside cover), **Placeholder Member** (Stand-in), **Time Off** and **Skip Date** (Dates off: mine and the Group's).
 

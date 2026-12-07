@@ -14,6 +14,7 @@ import { HeadcountSheet } from '@/components/home/HeadcountSheet';
 import { SectionHeading } from '@/components/schedule/parts';
 import { Button, Notice, Text } from '@/components/ui';
 import type { TurnRow } from '@/lib/groupPage';
+import { useBringData } from '@/lib/bringList';
 import { activeMemberCount, memberCountLabel, myMember } from '@/lib/groupViews';
 import { GROUP_GONE, useGroup, useRunCommand, useSendBackIfDeleted } from '@/lib/groups';
 import { useSession } from '@/lib/session';
@@ -33,6 +34,7 @@ export default function GroupScreen() {
   useSendBackIfDeleted(groupId, deleted);
   const [open, setOpen] = useState<TurnRow | null>(null);
   const run: RunCommand = useRunCommand(groupId, reload);
+  const bring = useBringData(groupId, data?.stateVersion);
 
   // Older links opened a tab of the group page; settings are their own page now.
   useEffect(() => {
@@ -134,7 +136,15 @@ export default function GroupScreen() {
             onClose={() => setOpen(null)}
           />
         ) : open ? (
-          <TurnSheet group={data} row={open} myMemberId={me.id} run={run} onClose={() => setOpen(null)} />
+          <TurnSheet
+            group={data}
+            row={open}
+            myMemberId={me.id}
+            run={run}
+            bring={bring.data}
+            reloadBring={bring.reload}
+            onClose={() => setOpen(null)}
+          />
         ) : null}
       </View>
     );

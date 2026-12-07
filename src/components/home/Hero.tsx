@@ -32,7 +32,8 @@ export type HeroProps = {
 export function Hero({ hero, busy, onOpen, onCantMakeIt, onConfirm, onAnswer, answering = null }: HeroProps) {
   const { colors, fonts, radii, shadows, scheme } = useTheme();
   const headcount = hero.mode === 'headcount';
-  const label = headcount ? 'Coming?' : 'Your next turn';
+  // "You're hosting" only for Jobs with a Bring list (family dinner ticket 04).
+  const label = headcount ? 'Coming?' : hero.hosting ? "You're hosting" : 'Your next turn';
   return (
     <View
       accessibilityRole="summary"
@@ -75,6 +76,9 @@ export function Hero({ hero, busy, onOpen, onCantMakeIt, onConfirm, onAnswer, an
           <Text style={{ fontFamily: fonts.regular, fontSize: 14, lineHeight: 20, color: ON_NAVY_2, marginTop: 10 }}>
             {`${hero.headcount.counts.coming} coming so far`}
           </Text>
+        ) : null}
+        {hero.bringSummary ? (
+          <Text style={{ fontFamily: fonts.regular, fontSize: 14, lineHeight: 20, color: ON_NAVY_2, marginTop: 10 }}>{hero.bringSummary}</Text>
         ) : null}
       </Pressable>
 

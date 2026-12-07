@@ -13,6 +13,7 @@
  */
 import { applyCommand, createGroupState } from '../engine';
 import type { Command, GroupState, HistoryEntry, Instant, Member, NewEvent } from '../engine';
+import { planBringCommand, type BringData, type BringPlan } from './bringList';
 import { expandSeries, horizonEnd, replacementEvents } from '../schedule/expandSeries';
 import { rowsFromState, stateFromRows, type GroupRow, type GroupRows } from './groupRows';
 import { InvalidRequest, parseRequest } from './parseRequest';
@@ -48,6 +49,13 @@ export interface GroupStore {
    * unknown, already deleted, or they aren't in it.
    */
   markDeleted(groupId: string, accountId: string): Promise<boolean>;
+  /** The Group's Bring list items, households and Bring list Jobs (docs/adr/0011-bring-list.md). */
+  loadBring(groupId: string): Promise<BringData>;
+  /**
+   * Writes a Bring list plan in one transaction (`apply_bring_list_change`). False when an item
+   * changed since it was read (its version moved on), and nothing was written.
+   */
+  applyBring(groupId: string, plan: BringPlan): Promise<boolean>;
 }
 
 export interface HandlerContext {
@@ -90,6 +98,8 @@ export async function handleGroupCommand(
       return join(store, request, context);
     case 'deleteGroup':
       return deleteGroup(store, request, context);
+    case 'bringList':
+      return bringList(store, request, context);
   }
 }
 
@@ -403,6 +413,54 @@ async function deleteGroup(
   if (!me) return notMember();
   if (!(await store.markDeleted(request.groupId, context.accountId))) return notMember();
   return { ok: true, groupId: request.groupId, memberId: me.id, stateVersion: loaded.version, changes: [], history: [] };
+}
+
+// ---------------------------------------------------------------------------
+// Bring lists (docs/adr/0011-bring-list.md)
+
+/**
+ * Any active Member may change a Bring list. Items aren't engine state, so this doesn't touch
+ * state_version: each written item is locked by its own version instead. When an item moved on
+ * meanwhile ("I'll bring it" from two phones), the plan is made again on fresh rows, so the
+ * second tap sees the item taken and gets `alreadyTaken`.
+ */
+async function bringList(
+  store: GroupStore,
+  request: Extract<GroupCommandRequest, { action: 'bringList' }>,
+  context: HandlerContext,
+): Promise<GroupCommandResponse> {
+  const notMember = () => failure('notMember', 'You are not a Member of this Group');
+  const attempts = context.maxAttempts ?? 4;
+  for (let attempt = 0; attempt < attempts; attempt++) {
+    const loaded = await store.load(request.groupId);
+    if (!loaded) return notMember();
+    const state = stateFromRows(loaded.rows);
+    const me = activeMemberFor(state, context.accountId);
+    if (!me) return notMember();
+    const data = await store.loadBring(request.groupId);
+    const plan = planBringCommand({
+      state,
+      data,
+      actorId: me.id,
+      command: request.command,
+      now: context.now(),
+      newId: context.newId,
+    });
+    if (!plan.ok) return failure(plan.reason, plan.message);
+    const empty = plan.upserts.length === 0 && plan.deletes.length === 0 && !plan.setBringList;
+    if (empty || (await store.applyBring(request.groupId, plan))) {
+      return {
+        ok: true,
+        groupId: request.groupId,
+        memberId: me.id,
+        stateVersion: loaded.version,
+        changes: [],
+        history: [],
+        bringLog: plan.log,
+      };
+    }
+  }
+  return failure('conflict', 'The list changed while saving. Please try again.');
 }
 
 // ---------------------------------------------------------------------------

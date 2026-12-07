@@ -11,10 +11,14 @@
 // to send the push notifications the command caused (ticket 11). `deleteGroup` (feedback-2
 // ticket 08) soft-deletes the Group and asks notify to tell everyone else.
 //
+// `bringList` (docs/adr/0011-bring-list.md) changes a date's Bring list. It sends no pushes yet:
+// what happened is in `public.bring_item_log` (and the reply's `bringLog`) for ticket 05.
+//
 // _shared/engine, _shared/db and _shared/schedule are generated copies of src/:
 // run `npm run functions:sync` (functions:deploy does it for you).
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
+import { bringDataByGroup, bringPayload, EMPTY_BRING_DATA, type BringListRows } from '../_shared/db/bringList.ts';
 import type { GroupRows } from '../_shared/db/groupRows.ts';
 import {
   extendHorizons,
@@ -141,6 +145,16 @@ const store: GroupStore = {
   },
   async markDeleted(groupId, accountId) {
     const { data, error } = await admin.rpc('mark_group_deleted', { p_group_id: groupId, p_account_id: accountId });
+    if (error) throw error;
+    return data === true;
+  },
+  async loadBring(groupId) {
+    const { data, error } = await admin.rpc('bring_list_rows', { p_group_ids: [groupId] });
+    if (error) throw error;
+    return bringDataByGroup(data as BringListRows).get(groupId) ?? EMPTY_BRING_DATA;
+  },
+  async applyBring(groupId, plan) {
+    const { data, error } = await admin.rpc('apply_bring_list_change', { p_group_id: groupId, p_change: bringPayload(plan) });
     if (error) throw error;
     return data === true;
   },

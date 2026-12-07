@@ -17,6 +17,9 @@
 // skipped with a "needs server deploy" note (the sheets that need no server still run).
 // Feedback-2 ticket 09: removes a stand-in and a real person (who joined in a second browser context)
 // from Members; the real-person part is skipped with a "needs server deploy" note until group-command allows it.
+// Family dinner ticket 04: switches on a job's Bring list (Edit job → More options), adds an item to a
+// date (Enter keeps the field focused), edits and deletes it. Needs the 20261128000000 migration and
+// the new group-command; skipped with a "needs server deploy" note until both are deployed.
 // Last, it creates a throwaway group and deletes it (feedback-2 ticket 08; skipped with a note
 // while the server can't delete groups).
 //
@@ -135,6 +138,18 @@ async function serverMergesStandIns(groupId) {
   });
   const body = await r.json().catch(() => ({}));
   return body.reason !== 'invalidRequest';
+}
+
+/** Whether the server has Bring lists (migration 20261128000000). Asked from Node, so a 404 isn't a page error. */
+async function serverHasBringLists() {
+  const { url, key } = supabaseEnv();
+  if (!url || !key) return false;
+  const r = await fetch(`${url}/rest/v1/rpc/bring_list_rows`, {
+    method: 'POST',
+    headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ p_group_ids: [] }),
+  }).catch(() => null);
+  return !!r && r.status !== 404;
 }
 
 /** Taps "Show more dates" until the job's turn is listed: its next date can be past the first rows, depending on the day and time. */
@@ -489,12 +504,51 @@ try {
   await backToGroup('settings');
   await expectScreen('renamed job on the group page', new RegExp(renamed));
 
+  // Bring list (family dinner ticket 04) on the added job.
+  current = 'bring list';
+  if (await serverHasBringLists()) {
+    await click('Group settings');
+    await page.getByRole('button', { name: new RegExp(`^${addedJob},`) }).filter({ visible: true }).first().click();
+    await expectScreen('bring list: edit job', /Edit job/);
+    await click('More options');
+    await expectScreen('bring list: the switch under More options', /Hosts hand out what others should bring/);
+    await page.getByRole('switch', { name: 'Bring list' }).click();
+    await click('Save job');
+    await sleep(1200);
+    await backToGroup('bring list');
+    for (let i = 0; i < 8 && (await page.locator(`[aria-label^="${addedJob},"]`).filter({ visible: true }).count()) === 0; i++) {
+      await click('Show more dates');
+      await sleep(300);
+    }
+    await page.locator(`[aria-label^="${addedJob},"]`).filter({ visible: true }).first().click();
+    await expectScreen('bring list: section on the date', /Bring list/);
+    if (!(await page.getByLabel('New item', { exact: true }).isVisible().catch(() => false))) await click('Add an item');
+    await page.getByLabel('New item', { exact: true }).fill('E2E Salad');
+    await page.getByLabel('New item', { exact: true }).press('Enter');
+    await expectScreen('bring list: item added', /E2E Salad\s*Anyone/);
+    const focused = await page.evaluate(() => document.activeElement?.getAttribute('aria-label'));
+    if (focused !== 'New item') throw new Error(`bring list: focus left the item field after Enter (${focused})`);
+    await page.getByLabel('New item', { exact: true }).blur();
+    if (process.env.E2E_SHOTS) await shoot('bring-list-date');
+    await page.getByRole('button', { name: 'E2E Salad, Anyone. Edit', exact: true }).click();
+    await expectScreen('bring list: edit item sheet', /Edit item[\s\S]*Who brings it\?/);
+    await click('Delete item');
+    await sleep(1000);
+    if (/E2E Salad/.test(await bodyText())) throw new Error('bring list: the item was not deleted');
+    results.push('ok  bring list: item deleted');
+    console.log('ok  bring list: item deleted');
+    await page.mouse.click(195, 20); // the sheet's scrim
+    await sleep(700);
+  } else {
+    skip('bring list steps: needs server deploy (migration 20261128000000_bring_list, group-command)');
+  }
+
   // Bottom tabs (Home · Groups · Me), several rounds; Activity is the bell on Home.
   current = 'tabs';
   await page.goto(`${BASE}/`);
   await expectScreen('Home', /Home/);
   // Home is the next 7 days (big card, or "Nothing this week"), then Your groups.
-  await expectScreen('Home: this week', /Your next turn|Coming\?|Nothing this week|You're all set/);
+  await expectScreen('Home: this week', /Your next turn|You're hosting|Coming\?|Nothing this week|You're all set/);
   await expectScreen('Home: your groups', /Your groups/);
   // The install icon (feedback-2 tickets 06 and 07) is for phones in a browser tab: not on this desktop run.
   if ((await page.getByRole('button', { name: 'Get Rotaloop on your phone', exact: true }).count()) > 0) throw new Error('Home: the install icon shows on a desktop browser');

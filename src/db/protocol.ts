@@ -14,6 +14,7 @@ import type {
   RejectionReason,
   ResponsibilityId,
 } from '../engine';
+import type { BringCommand, BringLogEntry } from './bringList';
 
 /**
  * An engine command as a client may send it. `claimPlaceholder` happens only through a
@@ -56,7 +57,12 @@ export type GroupCommandRequest =
    * Delete the Group (feedback-2 ticket 08): any active Member. Soft: the Group is hidden from
    * everyone and kept 30 days (docs/adr/0009-deleting-a-group.md). Succeeds with no changes.
    */
-  | { action: 'deleteGroup'; groupId: string };
+  | { action: 'deleteGroup'; groupId: string }
+  /**
+   * Change a date's Bring list, or a Job's "Bring list" switch (docs/adr/0011-bring-list.md): any
+   * active Member. Not engine state, so the reply has no changes or history.
+   */
+  | { action: 'bringList'; groupId: string; command: BringCommand };
 
 export type GroupCommandFailure =
   | RejectionReason
@@ -72,6 +78,8 @@ export type GroupCommandFailure =
   | 'alreadyMember'
   /** The Stand-in picked when joining was claimed or removed meanwhile: pick again. */
   | 'standInTaken'
+  /** "I'll bring it" on an item someone else just took. */
+  | 'alreadyTaken'
   /** Others kept changing the Group; try again. */
   | 'conflict'
   | 'serverError';
@@ -86,6 +94,8 @@ export type GroupCommandResponse =
       stateVersion: number;
       changes: AssignmentChange[];
       history: HistoryEntry[];
+      /** A Bring list command's log entries (what ticket 05 notifies about). */
+      bringLog?: BringLogEntry[];
     }
   | {
       ok: false;

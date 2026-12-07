@@ -194,7 +194,7 @@ export default function HomeScreen() {
       </View>
     );
   } else {
-    const { hero, needsYou, thisWeek, nextTurn } = week;
+    const { hero, needsYou, thisWeek, nextTurn, bringLines } = week;
     body = (
       <>
         {hero ? (
@@ -222,10 +222,15 @@ export default function HomeScreen() {
           </>
         ) : null}
 
-        {thisWeek.length ? (
+        {thisWeek.length || bringLines.length ? (
           <>
             <SectionHead title="This week" />
-            <ThisWeekList turns={thisWeek} onOpen={openTurn} />
+            <ThisWeekList
+              turns={thisWeek}
+              bringLines={bringLines}
+              onOpen={openTurn}
+              onOpenBring={(line) => openAssignment(line.groupId, line.assignmentId)}
+            />
           </>
         ) : null}
 
