@@ -55,6 +55,13 @@ export type ActionInput = {
   qualified: boolean;
   /** The viewer's active Member id in the Group, or null. */
   me: MemberId | null;
+  /**
+   * The id the viewer's turns of this job are held under: their household's (ADR 0010), or
+   * themselves (the default). A household's turn is every member's own.
+   */
+  myHolder?: MemberId | null;
+  /** The turn is the viewer's household's: "We can make it after all". */
+  forHousehold?: boolean;
   /** The viewer already has another job in the group that day (see `busyThatDay`). */
   busyThatDay?: boolean;
   /** The turn's holder (or whoever asked for cover) is a Stand-in, by this name. */
@@ -120,17 +127,23 @@ export function assignmentActions(input: ActionInput): ActionsView {
   if (Date.parse(eventStartsAt) <= Date.parse(now)) return view('past');
   if (me === null) return view('notMine');
 
+  const mine = input.myHolder ?? me;
+  const we = !!input.forHousehold;
   const request = a.coverageRequest;
   if (request && !request.cover) {
-    const forStandIn = !!input.standInName && request.requestedBy !== me;
-    if (request.requestedBy === me || forStandIn) {
+    const forStandIn = !!input.standInName && request.requestedBy !== mine;
+    if (request.requestedBy === mine || forStandIn) {
       const back: AssignmentAction[] =
         CAN_WITHDRAW_DECLINE && request.reason === 'declined'
           ? [
               {
                 kind: 'withdrawDecline',
                 command: 'withdrawDecline',
-                label: forStandIn ? `${first(input.standInName!)} can make it after all` : 'I can make it after all',
+                label: forStandIn
+                  ? `${first(input.standInName!)} can make it after all`
+                  : we
+                    ? 'We can make it after all'
+                    : 'I can make it after all',
                 variant: 'secondary',
               },
             ]
@@ -143,7 +156,7 @@ export function assignmentActions(input: ActionInput): ActionsView {
     return view('openRequest', input.qualified ? [COVER, PICK] : [PICK]);
   }
 
-  if (a.memberId !== me) {
+  if (a.memberId !== mine) {
     if (input.standInName && a.memberId !== null && !request) {
       return view('standIn', [{ ...DECLINE, label: `${first(input.standInName)} can't make it` }]);
     }
@@ -157,7 +170,7 @@ export function assignmentActions(input: ActionInput): ActionsView {
     const after: AssignmentAction = {
       kind: 'declineAfterAll',
       command: 'decline',
-      label: "I can't make it after all",
+      label: we ? "We can't make it after all" : "I can't make it after all",
       variant: 'quiet',
     };
     return view(a.confirmation === 'confirmed' && !request?.cover ? 'mineConfirmed' : 'mineCovering', [after]);

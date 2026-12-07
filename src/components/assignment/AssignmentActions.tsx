@@ -18,6 +18,7 @@ import {
 import type { CoverTarget } from '@/engine/types';
 import { isQualified } from '@/engine/state';
 import type { GroupDetails } from '@/lib/groups';
+import { myHolder, seatHousehold, sharesSeat } from '@/schedule/households';
 import type { EventView, SlotView } from '@/schedule/views';
 import { useTheme } from '@/theme';
 
@@ -69,15 +70,20 @@ export function AssignmentActions({
 
   const responsibility = state.responsibilities.find((r) => r.id === slot.responsibilityId);
   const holder = assignment?.coverageRequest ? assignment.coverageRequest.requestedBy : (assignment?.memberId ?? null);
-  const standIn = holder !== myMemberId && isStandIn(state, holder) ? state.members.find((m) => m.id === holder) : undefined;
+  // A household's turn is every member's own (ADR 0010).
+  const mineHeld = myHolder(state, myMemberId, slot.responsibilityId) ?? myMemberId;
+  const ours = sharesSeat(state, holder, slot.responsibilityId, myMemberId);
+  const standIn = !ours && isStandIn(state, holder) ? state.members.find((m) => m.id === holder) : undefined;
   const busyDay = !!assignment && busyThatDay(state, assignment, myMemberId, group.timeZone);
   const view = assignment
     ? assignmentActions({
         assignment,
         eventStartsAt: event.startsAt,
         requiresConfirmation: responsibility?.requiresConfirmation ?? false,
-        qualified: isQualified(state, myMemberId, slot.responsibilityId),
+        qualified: isQualified(state, mineHeld, slot.responsibilityId),
         me: active ? myMemberId : null,
+        myHolder: active ? mineHeld : null,
+        forHousehold: ours && seatHousehold(state, holder, slot.responsibilityId) !== null,
         busyThatDay: busyDay,
         standInName: standIn?.name ?? null,
         now,

@@ -252,6 +252,8 @@ export function useGroup(groupId: string | undefined): Loadable<GroupDetails> {
       ? [
           { event: '*', schema: 'public', table: 'groups', filter: `id=eq.${id}` },
           { event: '*', schema: 'public', table: 'members', filter: `group_id=eq.${id}` },
+          // A household renamed by someone else changes only its own row (ADR 0010).
+          { event: '*', schema: 'public', table: 'households', filter: `group_id=eq.${id}` },
         ]
       : null,
     reload,

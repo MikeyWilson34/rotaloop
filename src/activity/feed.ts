@@ -88,6 +88,10 @@ const ICONS: Record<string, ActivityIcon> = {
   addEventSeries: 'calendar',
   editEventSeries: 'calendar',
   removeEventSeries: 'calendar',
+  makeHousehold: 'userPlus',
+  addToHousehold: 'userPlus',
+  renameHousehold: 'settings',
+  removeFromHousehold: 'userMinus',
 };
 
 export function activityIcon(causeType: string): ActivityIcon {

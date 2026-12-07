@@ -22,6 +22,8 @@ import { applyCommand } from '../engine/commands';
 import type { Assignment, GroupState, Instant, MemberId, NewTimeOff, TimeOff } from '../engine/types';
 import { zonedTimeToInstant } from './expandSeries';
 import { addDays, dateIn, daysBetween, formatDayShort, formatMonthDay, safeZone } from './format';
+import { myHolder, sharesSeat } from './households';
+import { householdOf, turnsByHousehold } from '../engine/households';
 
 export type RepeatChoice = 'none' | 'weekly' | 'biweekly' | 'monthly';
 
@@ -105,7 +107,9 @@ export function myResponsibilityNames(groups: TimeOffGroup[]): string[] {
     for (const r of g.state.responsibilities) {
       if (r.removedAt !== null) continue;
       const queue = g.state.rotations.find((x) => x.responsibilityId === r.id)?.queue ?? [];
-      if (queue.includes(g.myMemberId) && !names.some((n) => same(n, r.name))) names.push(r.name);
+      // A household's place in the line is held under one of its people (ADR 0010).
+      const holder = myHolder(g.state, g.myMemberId, r.id) ?? g.myMemberId;
+      if (queue.includes(holder) && !names.some((n) => same(n, r.name))) names.push(r.name);
     }
   }
   return names;
@@ -467,10 +471,22 @@ export function servingDates(groups: TimeOffGroup[], viewerTimeZone: string, now
   const t = Date.parse(now);
   for (const g of groups) {
     for (const a of g.state.assignments) {
-      if (a.memberId !== g.myMemberId || (a.coverageRequest && !a.coverageRequest.cover)) continue;
+      if (!sharesSeat(g.state, a.memberId, a.responsibilityId, g.myMemberId) || (a.coverageRequest && !a.coverageRequest.cover)) continue;
       const e = g.state.events.find((x) => x.id === a.eventId);
       if (e && !e.skipDate && Date.parse(e.startsAt) > t) out.add(dateIn(e.startsAt, viewerTimeZone));
     }
   }
   return out;
+}
+
+/**
+ * Whether to show the household note on Add dates off (prototype `off`): the person is in a
+ * household in a group where some job takes turns by household.
+ */
+export function sharesTurnsWithHousehold(groups: TimeOffGroup[]): boolean {
+  return groups.some(
+    (g) =>
+      householdOf(g.state, g.myMemberId) !== null &&
+      g.state.responsibilities.some((r) => r.removedAt === null && turnsByHousehold(g.state, r.id)),
+  );
 }

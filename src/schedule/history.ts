@@ -20,6 +20,7 @@ import type {
 } from '../engine/types';
 import { bringUnits, hostLine, hostUnits, itemUnit, type BringData, type BringLogEntry } from '../db/bringList';
 import { dateIn, formatDayShort, formatMonthDay, formatTimeIn } from './format';
+import { householdName, joinNames } from './households';
 
 /** A stored history entry (`schedule_history`), with its row id. */
 export type HistoryRecord = HistoryEntry & { id: string };
@@ -280,9 +281,17 @@ function causeText(entry: HistoryEntry, ctx: HistoryContext): { text: string; to
       if (changes.requiresConfirmation !== undefined) {
         parts.push(changes.requiresConfirmation ? 'turned on confirmation' : 'turned off confirmation');
       }
+      if (changes.turnsGoTo !== undefined) {
+        parts.push(changes.turnsGoTo === 'household' ? 'turns go to each household' : 'turns go to each person');
+      }
       const name = changes.name !== undefined ? 'a job' : responsibilityName(ctx, cause.responsibilityId);
       return { text: `${actor} changed ${name}${parts.length ? `: ${joinPhrases(parts)}` : ''}.`, tone: 'neutral' };
     }
+    case 'makeHousehold':
+    case 'addToHousehold':
+    case 'renameHousehold':
+    case 'removeFromHousehold':
+      return householdText(cause, ctx, actor, entry.actorId);
     case 'removeResponsibility':
       return { text: `${actor} removed the job ${responsibilityName(ctx, cause.responsibilityId)}.`, tone: 'warn' };
     case 'reorderResponsibilities':
@@ -319,6 +328,53 @@ function causeText(entry: HistoryEntry, ctx: HistoryContext): { text: string; to
     }
     default:
       return { text: 'The schedule changed.', tone: 'neutral' };
+  }
+}
+
+/** First names in the group's order, as households are named ("Mikey & Sarah"). */
+function firstNames(ctx: HistoryContext, ids: MemberId[]): string {
+  const known = ctx.state.members.filter((m) => ids.includes(m.id)).map((m) => m.name.trim().split(/s+/)[0] || m.name);
+  return joinNames(known.length ? known : ['someone']);
+}
+
+/** A household as history names it: its name now, or "a household" once it has ended. */
+function householdLabel(ctx: HistoryContext, householdId: string): string {
+  return ctx.state.households.some((h) => h.id === householdId) ? householdName(ctx.state, householdId) : 'a household';
+}
+
+/**
+ * Households (ADR 0010, family dinner ticket 03): "Mikey made Mikey & Sarah a household.",
+ * "Mikey added Ben to Mikey & Sarah.", "Mikey named Mikey & Sarah “The Wilsons”.",
+ * "Carol takes turns on their own now."
+ */
+function householdText(
+  cause: Extract<Cause, { type: 'makeHousehold' | 'addToHousehold' | 'renameHousehold' | 'removeFromHousehold' }>,
+  ctx: HistoryContext,
+  actor: string,
+  actorId: MemberId | null,
+): { text: string; tone: HistoryTone } {
+  switch (cause.type) {
+    case 'makeHousehold':
+      return { text: `${actor} made ${firstNames(ctx, cause.memberIds)} a household.`, tone: 'neutral' };
+    case 'addToHousehold':
+      return {
+        text: `${actor} added ${firstNames(ctx, cause.memberIds)} to ${householdLabel(ctx, cause.householdId)}.`,
+        tone: 'neutral',
+      };
+    case 'renameHousehold': {
+      const members = ctx.state.members.filter((m) => m.leftAt === null && m.householdId === cause.householdId);
+      const who = members.length ? firstNames(ctx, members.map((m) => m.id)) : 'a household';
+      return cause.name
+        ? { text: `${actor} named ${who} “${cause.name}”.`, tone: 'neutral' }
+        : { text: `${actor} took the name off ${who}.`, tone: 'neutral' };
+    }
+    case 'removeFromHousehold': {
+      const who = firstNameOf(ctx, cause.memberId);
+      const own = who === 'You' ? 'You take turns on your own now.' : `${who} takes turns on their own now.`;
+      return actorId === cause.memberId || actorId === null
+        ? { text: own, tone: 'neutral' }
+        : { text: `${actor} took ${object(who)} out of the household. ${own}`, tone: 'neutral' };
+    }
   }
 }
 

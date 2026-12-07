@@ -10,7 +10,7 @@ import { scheduleGroupOf } from '@/lib/schedule';
 import { dateIn, formatDayShort, formatTimeIn, relativeDay } from '@/schedule/format';
 import { useTheme } from '@/theme';
 
-import { PersonAvatar } from './PersonAvatar';
+import { SeatAvatar } from './SeatAvatar';
 
 const PAGE = 5;
 
@@ -196,7 +196,7 @@ function TurnRowView({
         </View>
       ) : (
         <View style={{ flexDirection: 'row', alignItems: 'center', gap: space.sm, maxWidth: '50%' }}>
-          {person.kind !== 'open' ? <PersonAvatar name={person.name} dashed={!!tag} size={28} onTint={row.mine} /> : null}
+          {person.kind !== 'open' ? <SeatAvatar name={person.name} householdNames={person.kind === 'member' ? person.householdNames : null} dashed={!!tag} size={28} onTint={row.mine} /> : null}
           <View style={{ flexShrink: 1 }}>
             <Text
               numberOfLines={1}
